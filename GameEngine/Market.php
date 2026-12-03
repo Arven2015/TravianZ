@@ -641,9 +641,34 @@ class Market
      */
     private function acceptOffer($get)
     {
+        global $database;
+        $sql=$database->dblink;
+        $sql->begin_transaction();
+        try {
+            $error=$this->exchangeOffer((int)$get['g']);
+            $sql->commit();
+        } catch (Throwable $e) {
+            $sql->rollback();
+            throw $e;
+        }
+        $suffix=$error ? '&t=1&e'.$error : '';
+        header('Location: build.php?id='.(int)$get['id'].$suffix);
+        exit;
+    }
+
+    // Called inside the worker's existing transaction.
+    public function completeBotOffer(int $id): bool
+    {
+        $this->loadMarket();
+        return $this->exchangeOffer($id)===0;
+    }
+
+    private function exchangeOffer(int $id): int
+    {
         global $database, $village, $session, $logging, $generator;
 
-        $infoarray = $database->getMarketInfo($get['g']);
+        $infoarray=$database->dblink->execute_query('SELECT * FROM '.TB_PREFIX.'market WHERE id=? AND accept=0 FOR UPDATE',[$id])->fetch_assoc();
+        if (!$infoarray || !$this->maxcarry) return 2;
 
         $reqMerc = 1;
 
@@ -669,8 +694,7 @@ class Market
             $villageResources[$infoarray['wtype'] - 1]
         ) {
 
-            header('Location: build.php?id=' . $get['id'] . '&t=1&e1');
-            exit;
+            return 1;
         }
 
         // Invalid offer
@@ -692,19 +716,17 @@ class Market
             )
         ) {
 
-            header('Location: build.php?id=' . $get['id'] . '&t=1&e2');
-            exit;
+            return 2;
         }
 
         // Not enough merchants
         if ($reqMerc > $this->merchantAvail()) {
 
-            header('Location: build.php?id=' . $get['id'] . '&t=1&e3');
-            exit;
+            return 3;
         }
 
         // Acquire merchant lock
-        $database->getMerchantLock($village->wid);
+        if (!$database->getMerchantLock($village->wid)) return 3;
 
         $this->forget('merchant_used_' . $village->wid);
 
@@ -720,8 +742,7 @@ class Market
 			$this->forget();
             $database->releaseMerchantLock($village->wid);
 
-            header('Location: build.php?id=' . $get['id'] . '&t=1&e3');
-            exit;
+            return 3;
         }
 
         // Prepare resources
@@ -795,19 +816,18 @@ class Market
             0
         );
 
-        $database->setMarketAcc($get['g']);
-        $database->removeAcceptedOffer($get['g']);
+        $database->setMarketAcc($id);
+        $database->removeAcceptedOffer($id);
 
         $logging->addMarketLog(
             $village->wid,
             2,
-            [$infoarray['vref'], $get['g']]
+            [$infoarray['vref'], $id]
         );
 
         $database->releaseMerchantLock($village->wid);
 
-        header('Location: build.php?id=' . $get['id']);
-        exit;
+        return 0;
     }
 
     /**

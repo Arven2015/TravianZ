@@ -86,7 +86,7 @@ trait AutomationAccountMaintenance {
         
         if(AUTO_DEL_INACTIVE) {
             $time = time() - UN_ACT_TIME;
-            $q = "INSERT INTO ".TB_PREFIX."deleting SELECT id, UNIX_TIMESTAMP() FROM ".TB_PREFIX."users WHERE timestamp < $time AND tribe IN(1, 2, 3, 6, 7, 8, 9)";
+            $q = "INSERT INTO ".TB_PREFIX."deleting SELECT id, UNIX_TIMESTAMP() FROM ".TB_PREFIX."users WHERE timestamp < $time AND tribe IN(1, 2, 3, 6, 7, 8, 9) AND NOT EXISTS (SELECT 1 FROM ".TB_PREFIX."bot_players b WHERE b.uid=".TB_PREFIX."users.id)";
             $database->query($q);
         }
     }

@@ -8,6 +8,52 @@ if (!function_exists('tz_def')) {
     function tz_def($k, $v) { if (!defined($k)) { define($k, $v); } }
 }
 
+// NPC administration
+tz_def('NPC_ADMIN_TITLE', 'Giocatori PNG');
+tz_def('NPC_ADMIN_SETTINGS', 'Impostazioni giocatori PNG');
+tz_def('NPC_ADMIN_SAVED', 'Impostazioni salvate.');
+tz_def('NPC_ADMIN_TARGET', 'Totale desiderato');
+tz_def('NPC_ADMIN_INTERVAL', 'Intervallo decisionale per villaggio (secondi)');
+tz_def('NPC_ADMIN_MIN', 'Minimo');
+tz_def('NPC_ADMIN_MAX', 'Massimo');
+tz_def('NPC_ADMIN_INTERVAL_HELP', 'Ogni villaggio estrae la propria attesa e agisce al controllo del minuto successivo. Valori uguali fissano il ritardo. I cambiamenti decorrono dall’ultima decisione.');
+tz_def('NPC_ADMIN_RAIDS', 'Bersagli di razzia consentiti');
+tz_def('NPC_ADMIN_RAID_HELP', 'Le oasi occupate comprendono quelle di giocatori umani e PNG. Deseleziona tutto per fermare le nuove razzie. Le truppe in marcia proseguono.');
+tz_def('NPC_ADMIN_ROLE', 'Ruolo');
+tz_def('NPC_ADMIN_SHARE', 'Quota (%)');
+tz_def('NPC_ADMIN_COUNT', 'Obiettivo');
+tz_def('NPC_ADMIN_ACTIVE', 'Attivi');
+tz_def('NPC_ADMIN_TOTAL', 'Totale');
+tz_def('NPC_ADMIN_RETIRE', 'I PNG conservano account, villaggi e rapporti. Vengono sospesi al termine di viaggi e offerte. Aumentando il totale si riattivano prima quelli dello stesso ruolo.');
+tz_def('NPC_ADMIN_SAVE', 'Salva impostazioni');
+tz_def('NPC_ADMIN_ORDER', 'Il minimo non può superare il massimo.');
+tz_def('NPC_ADMIN_TURNS', 'Ultime decisioni dei villaggi');
+tz_def('NPC_ADMIN_PLAYER', 'Giocatore');
+tz_def('NPC_ADMIN_VILLAGE', 'Villaggio');
+tz_def('NPC_ADMIN_AGE', 'Tempo trascorso');
+tz_def('NPC_ADMIN_NEXT', 'Prossima verifica utile');
+tz_def('NPC_ADMIN_DECISION', 'Ultima decisione');
+tz_def('NPC_ADMIN_DUE', 'Pronto');
+tz_def('NPC_ADMIN_WAIT', 'In attesa della prima decisione');
+tz_def('NPC_ADMIN_MINUTES', '%d min');
+tz_def('NPC_ADMIN_IN_MINUTES', 'Tra %d min');
+tz_def('NPC_ADMIN_DIPLO', 'Decisioni diplomatiche degli ultimi sette giorni');
+tz_def('NPC_ADMIN_NO_EVENTS', 'Ancora nessuna fondazione o invito inviato, accettato o rifiutato.');
+tz_def('NPC_ADMIN_REASON', 'Decisione e motivo');
+tz_def('NPC_ADMIN_FARMER', 'Agricoltore');
+tz_def('NPC_ADMIN_TRADER', 'Mercante');
+tz_def('NPC_ADMIN_DEFENDER', 'Difensore');
+tz_def('NPC_ADMIN_RAIDER', 'Predone');
+tz_def('NPC_ADMIN_SETTLER', 'Espansionista');
+tz_def('NPC_ADMIN_HUMAN_VILLAGE', 'Villaggi umani');
+tz_def('NPC_ADMIN_BOT_VILLAGE', 'Villaggi PNG');
+tz_def('NPC_ADMIN_FREE_OASIS', 'Oasi libere');
+tz_def('NPC_ADMIN_OWNED_OASIS', 'Oasi occupate');
+tz_def('NPC_ADMIN_BAD_TOTAL', 'Inserisci interi non negativi e percentuali da 0 a 100.');
+tz_def('NPC_ADMIN_BAD_SUM', 'Le percentuali devono sommare al 100%.');
+tz_def('NPC_ADMIN_BAD_TARGET', 'Bersaglio di razzia non valido.');
+tz_def('NPC_ADMIN_BAD_RANGE', 'L’intervallo deve essere un intero tra 60 e 86400 secondi.');
+
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////
 //                                             TRAVIANZ                                             //

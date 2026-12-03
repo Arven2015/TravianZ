@@ -234,7 +234,7 @@ trait DatabaseMarketQueries {
 
 		$q = "DELETE FROM " . TB_PREFIX . "market where id = $id";
 		$result = mysqli_query($this->dblink,$q);
-		return mysqli_fetch_assoc($result);
+		return $result;
 	}
 
    /**

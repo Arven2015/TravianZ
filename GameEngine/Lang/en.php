@@ -4,6 +4,52 @@ if (!function_exists('tz_def')) {
     function tz_def($k, $v) { if (!defined($k)) { define($k, $v); } }
 }
 
+// NPC administration
+tz_def('NPC_ADMIN_TITLE', 'NPC players');
+tz_def('NPC_ADMIN_SETTINGS', 'NPC player settings');
+tz_def('NPC_ADMIN_SAVED', 'NPC settings saved.');
+tz_def('NPC_ADMIN_TARGET', 'Target population');
+tz_def('NPC_ADMIN_INTERVAL', 'Village decision interval (seconds)');
+tz_def('NPC_ADMIN_MIN', 'Minimum');
+tz_def('NPC_ADMIN_MAX', 'Maximum');
+tz_def('NPC_ADMIN_INTERVAL_HELP', 'Each village draws its own delay. Due villages act at the next minute check. Equal values give a fixed delay. Changes apply from each village’s last decision.');
+tz_def('NPC_ADMIN_RAIDS', 'Allowed raid targets');
+tz_def('NPC_ADMIN_RAID_HELP', 'Occupied oases include those held by humans and NPCs. Clear all targets to stop new raids. Troops already marching continue.');
+tz_def('NPC_ADMIN_ROLE', 'Role');
+tz_def('NPC_ADMIN_SHARE', 'Share (%)');
+tz_def('NPC_ADMIN_COUNT', 'Target');
+tz_def('NPC_ADMIN_ACTIVE', 'Active');
+tz_def('NPC_ADMIN_TOTAL', 'Total');
+tz_def('NPC_ADMIN_RETIRE', 'Retiring NPCs keep their accounts, villages and reports. They pause after trips and offers finish. Increasing the target reactivates matching roles first.');
+tz_def('NPC_ADMIN_SAVE', 'Save settings');
+tz_def('NPC_ADMIN_ORDER', 'The minimum must not exceed the maximum.');
+tz_def('NPC_ADMIN_TURNS', 'Latest village decisions');
+tz_def('NPC_ADMIN_PLAYER', 'Player');
+tz_def('NPC_ADMIN_VILLAGE', 'Village');
+tz_def('NPC_ADMIN_AGE', 'Time elapsed');
+tz_def('NPC_ADMIN_NEXT', 'Next eligible check');
+tz_def('NPC_ADMIN_DECISION', 'Last decision');
+tz_def('NPC_ADMIN_DUE', 'Due now');
+tz_def('NPC_ADMIN_WAIT', 'Awaiting first decision');
+tz_def('NPC_ADMIN_MINUTES', '%d min');
+tz_def('NPC_ADMIN_IN_MINUTES', 'In %d min');
+tz_def('NPC_ADMIN_DIPLO', 'Diplomatic decisions in the last seven days');
+tz_def('NPC_ADMIN_NO_EVENTS', 'No alliances founded, invitations sent, accepted or declined yet.');
+tz_def('NPC_ADMIN_REASON', 'Decision and reason');
+tz_def('NPC_ADMIN_FARMER', 'Farmer');
+tz_def('NPC_ADMIN_TRADER', 'Trader');
+tz_def('NPC_ADMIN_DEFENDER', 'Defender');
+tz_def('NPC_ADMIN_RAIDER', 'Raider');
+tz_def('NPC_ADMIN_SETTLER', 'Expansionist');
+tz_def('NPC_ADMIN_HUMAN_VILLAGE', 'Human villages');
+tz_def('NPC_ADMIN_BOT_VILLAGE', 'NPC villages');
+tz_def('NPC_ADMIN_FREE_OASIS', 'Unoccupied oases');
+tz_def('NPC_ADMIN_OWNED_OASIS', 'Occupied oases');
+tz_def('NPC_ADMIN_BAD_TOTAL', 'Enter nonnegative integers and percentages from 0 to 100.');
+tz_def('NPC_ADMIN_BAD_SUM', 'Role percentages must add up to 100%.');
+tz_def('NPC_ADMIN_BAD_TARGET', 'Invalid raid target option.');
+tz_def('NPC_ADMIN_BAD_RANGE', 'The interval must be a whole number from 60 to 86400 seconds.');
+
 //////////////////////////////////////////////////////////////////////////////////////////////////////
 //                                             TRAVIANZ                                             //
 //            Only for advanced users, do not edit if you dont know what are you doing!             //

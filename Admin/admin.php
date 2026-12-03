@@ -116,6 +116,7 @@ function admin_validated_page(string $raw): string
         'blockReg',
         'heatmap',
         'goldShop',
+        'botPlayers',
         'questEditor',
     ];
 
@@ -204,6 +205,10 @@ if ($page !== '') {
 
         case 'goldShop':
             $subpage = ADMIN_GOLD_SHOP_PROMO_CODES;
+            break;
+
+        case 'botPlayers':
+            $subpage = NPC_ADMIN_TITLE;
             break;
 
         case 'questEditor':
@@ -747,38 +752,27 @@ body.app #menu li.sub ul li a:hover{color:#d97706!important}
     </script>
 
     <script type="text/javascript">
-        $(document).ready(function () {
-
-            // Restore previously opened sub-menu section.
-            var checkNav = $.cookie('sub-nav');
-            if (checkNav !== '' && checkNav !== null) {
-                $('#menu > li.sub > a:eq(' + checkNav + ')').addClass('active').next().show();
+        document.addEventListener('DOMContentLoaded', function () {
+            const menu = document.getElementById('menu');
+            if (!menu) return;
+            const sections = Array.from(menu.querySelectorAll('li.sub > a'));
+            function expand(open) {
+                sections.forEach(link => {
+                    const visible = link === open;
+                    link.nextElementSibling.style.display = visible ? 'block' : 'none';
+                    link.classList.toggle('active', visible);
+                    link.setAttribute('aria-expanded', String(visible));
+                });
             }
-
-            $('#menu > li.sub > a').click(function () {
-                var navIndex = $('#menu > li.sub > a').index(this);
-                $.cookie('sub-nav', navIndex);
-                $('#menu li ul').slideUp();
-                if ($(this).next().is(':visible')) {
-                    $(this).next().slideUp();
-                } else {
-                    $(this).next().slideToggle();
-                }
-                return false;
-            });
-
-            // Restore previously active sub-link.
-            var checkLink = $.cookie('sub-link');
-            if (checkLink !== '' && checkLink !== null) {
-                $('#menu > li.sub > ul li a:eq(' + checkLink + ')').addClass('active');
-            }
-
-            $('.sub ul li a').click(function () {
-                var subIndex = $('.sub ul li a').index(this);
-                $.cookie('sub-link', subIndex);
-                $('.sub ul li a').removeClass('active');
-                $(this).addClass('active');
-            });
+            const page = new URLSearchParams(location.search).get('p');
+            const current = page && Array.from(menu.querySelectorAll('li.sub ul a')).find(link =>
+                new URL(link.href).searchParams.get('p') === page);
+            if (current) current.classList.add('active');
+            expand(current ? current.closest('li.sub').firstElementChild : null);
+            sections.forEach(link => link.addEventListener('click', event => {
+                event.preventDefault();
+                expand(link.getAttribute('aria-expanded') === 'true' ? null : link);
+            }));
         });
     </script>
 
@@ -828,6 +822,7 @@ body.app #menu li.sub ul li a:hover{color:#d97706!important}
                     <ul id="menu">
                         <li><a href="<?php echo e(HOMEPAGE); ?>"><?php echo ADMIN_SERVER_HOMEPAGE; ?></a></li>
                         <li><a href="index.php"><?php echo ADMIN_CONTROL_PANEL_HOME; ?></a></li>
+                        <li><a href="?p=botPlayers"><?= e(NPC_ADMIN_SETTINGS) ?></a></li>
                         <li><a href="<?php echo e(rtrim(SERVER, '/')); ?>/dorf1.php"><?php echo ADMIN_RETURN_TO_THE_SERVER; ?></a></li>
                         <li><a href="?action=logout"><?php echo ADMIN_LOGOUT; ?></a></li>
                         <li class="sub"><a href="#"><?php echo ADMIN_SERVER_INFO; ?></a>
@@ -880,6 +875,7 @@ body.app #menu li.sub ul li a:hover{color:#d97706!important}
                         <li class="sub"><a href="#"><?php echo ADMIN_USERS; ?></a>
                             <ul>
                                 <li><a href="?p=users"><?php echo ADMIN_LIST_USERS; ?></a></li>
+                                <li><a href="?p=botPlayers"><?= e(NPC_ADMIN_TITLE) ?></a></li>
                                 <li><a href="?p=addUsers"><?php echo ADMIN_CREATE_USERS; ?></a></li>
 								<li><a href="?p=multiacc"><font color="Red"><b><?php echo ADMIN_MULTI_ACCOUNT_DETECTION; ?></b></font></a></li>
                                 <li><a href="?p=pushprot"><font color="Red"><b><?php echo ADMIN_PUSH_PROTECTION; ?></b></font></a></li>

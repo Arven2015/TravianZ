@@ -4,6 +4,52 @@ if (!function_exists('tz_def')) {
     function tz_def($k, $v) { if (!defined($k)) { define($k, $v); } }
 }
 
+// NPC administration
+tz_def('NPC_ADMIN_TITLE', 'Jugadores NPC');
+tz_def('NPC_ADMIN_SETTINGS', 'Configuración de jugadores NPC');
+tz_def('NPC_ADMIN_SAVED', 'Configuración guardada.');
+tz_def('NPC_ADMIN_TARGET', 'Total deseado');
+tz_def('NPC_ADMIN_INTERVAL', 'Intervalo entre decisiones por aldea (segundos)');
+tz_def('NPC_ADMIN_MIN', 'Mínimo');
+tz_def('NPC_ADMIN_MAX', 'Máximo');
+tz_def('NPC_ADMIN_INTERVAL_HELP', 'Cada aldea elige su propia espera. Se comprueba cada minuto. Dos valores iguales fijan el intervalo. Los cambios se cuentan desde la última decisión.');
+tz_def('NPC_ADMIN_RAIDS', 'Objetivos permitidos para incursiones');
+tz_def('NPC_ADMIN_RAID_HELP', 'Los oasis ocupados incluyen los de humanos y NPC. Desmarca todo para detener nuevas incursiones. Las tropas en marcha continúan.');
+tz_def('NPC_ADMIN_ROLE', 'Tipo');
+tz_def('NPC_ADMIN_SHARE', 'Proporción (%)');
+tz_def('NPC_ADMIN_COUNT', 'Objetivo');
+tz_def('NPC_ADMIN_ACTIVE', 'Activos');
+tz_def('NPC_ADMIN_TOTAL', 'Total');
+tz_def('NPC_ADMIN_RETIRE', 'Al reducir el total se conservan cuentas, aldeas e informes. Los NPC se pausan al terminar sus viajes y ofertas. Al aumentar el total se reactivan primero los del mismo tipo.');
+tz_def('NPC_ADMIN_SAVE', 'Guardar cambios');
+tz_def('NPC_ADMIN_ORDER', 'El mínimo no puede superar el máximo.');
+tz_def('NPC_ADMIN_TURNS', 'Últimas decisiones de las aldeas');
+tz_def('NPC_ADMIN_PLAYER', 'Jugador');
+tz_def('NPC_ADMIN_VILLAGE', 'Aldea');
+tz_def('NPC_ADMIN_AGE', 'Tiempo transcurrido');
+tz_def('NPC_ADMIN_NEXT', 'Próxima comprobación');
+tz_def('NPC_ADMIN_DECISION', 'Última decisión');
+tz_def('NPC_ADMIN_DUE', 'Pendiente');
+tz_def('NPC_ADMIN_WAIT', 'Esperando la primera decisión');
+tz_def('NPC_ADMIN_MINUTES', '%d min');
+tz_def('NPC_ADMIN_IN_MINUTES', 'En %d min');
+tz_def('NPC_ADMIN_DIPLO', 'Decisiones diplomáticas de los últimos siete días');
+tz_def('NPC_ADMIN_NO_EVENTS', 'Todavía no hay fundaciones ni invitaciones enviadas, aceptadas o rechazadas.');
+tz_def('NPC_ADMIN_REASON', 'Decisión y motivo');
+tz_def('NPC_ADMIN_FARMER', 'Agricultor');
+tz_def('NPC_ADMIN_TRADER', 'Comerciante');
+tz_def('NPC_ADMIN_DEFENDER', 'Defensor');
+tz_def('NPC_ADMIN_RAIDER', 'Saqueador');
+tz_def('NPC_ADMIN_SETTLER', 'Expansionista');
+tz_def('NPC_ADMIN_HUMAN_VILLAGE', 'Aldeas humanas');
+tz_def('NPC_ADMIN_BOT_VILLAGE', 'Aldeas NPC');
+tz_def('NPC_ADMIN_FREE_OASIS', 'Oasis libres');
+tz_def('NPC_ADMIN_OWNED_OASIS', 'Oasis ocupados');
+tz_def('NPC_ADMIN_BAD_TOTAL', 'Introduce enteros no negativos y porcentajes de 0 a 100.');
+tz_def('NPC_ADMIN_BAD_SUM', 'Los porcentajes deben sumar el 100 %.');
+tz_def('NPC_ADMIN_BAD_TARGET', 'Objetivo de incursión no válido.');
+tz_def('NPC_ADMIN_BAD_RANGE', 'El intervalo debe ser un entero de 60 a 86400 segundos.');
+
 //////////////////////////////////////////////////////////////////////////////////////////////////////
 //                                             TRAVIANZ                                             //
 //            Only for advanced users, do not edit if you dont know what are you doing!             //

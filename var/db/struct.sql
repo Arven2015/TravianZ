@@ -2511,3 +2511,36 @@ CREATE TABLE IF NOT EXISTS `%PREFIX%healing` (
  PRIMARY KEY (`id`),
  KEY `vref` (`vref`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8;
+
+CREATE TABLE IF NOT EXISTS `%PREFIX%bot_settings` (
+  id tinyint unsigned PRIMARY KEY,
+  total int unsigned NOT NULL DEFAULT 0,
+  farmer tinyint unsigned NOT NULL DEFAULT 30,
+  trader tinyint unsigned NOT NULL DEFAULT 25,
+  defender tinyint unsigned NOT NULL DEFAULT 20,
+  raider tinyint unsigned NOT NULL DEFAULT 15,
+  settler tinyint unsigned NOT NULL DEFAULT 10,
+  raid_mask tinyint unsigned NOT NULL DEFAULT 15,
+  turn_min int unsigned NOT NULL DEFAULT 90,
+  turn_max int unsigned NOT NULL DEFAULT 160,
+  next_check bigint unsigned DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8;
+INSERT IGNORE INTO `%PREFIX%bot_settings` (id) VALUES (1);
+CREATE TABLE IF NOT EXISTS `%PREFIX%bot_players` (
+  uid int unsigned PRIMARY KEY,
+  role varchar(16) NOT NULL,
+  active tinyint unsigned NOT NULL DEFAULT 1,
+  KEY role_active (role,active)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8;
+
+CREATE TABLE IF NOT EXISTS `%PREFIX%bot_turns` (
+ id bigint unsigned PRIMARY KEY AUTO_INCREMENT,
+ uid int unsigned NOT NULL,
+ wid int unsigned NOT NULL,
+ decided int unsigned NOT NULL,
+ next_turn int unsigned NOT NULL,
+ decision varchar(240) NOT NULL,
+ KEY village_turn (wid,id),
+ KEY actor_turn (uid,id),
+ KEY age (decided)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

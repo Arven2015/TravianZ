@@ -1,0 +1,9 @@
+[Unit]
+Description=TravianZ game settlement and NPC decisions
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/docker exec --user www-data travianz-web php /var/www/html/cron.php --once
+ExecStart=/usr/bin/docker exec --user www-data travianz-web php /var/www/html/scripts/bot-turn.php

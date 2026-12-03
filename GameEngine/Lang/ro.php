@@ -8,6 +8,52 @@ if (!function_exists('tz_def')) {
     function tz_def($k, $v) { if (!defined($k)) { define($k, $v); } }
 }
 
+// NPC administration
+tz_def('NPC_ADMIN_TITLE', 'Jucători NPC');
+tz_def('NPC_ADMIN_SETTINGS', 'Setări jucători NPC');
+tz_def('NPC_ADMIN_SAVED', 'Setări salvate.');
+tz_def('NPC_ADMIN_TARGET', 'Număr țintă');
+tz_def('NPC_ADMIN_INTERVAL', 'Interval între decizii pe sat (secunde)');
+tz_def('NPC_ADMIN_MIN', 'Minim');
+tz_def('NPC_ADMIN_MAX', 'Maxim');
+tz_def('NPC_ADMIN_INTERVAL_HELP', 'Fiecare sat își alege aleatoriu pauza și acționează la următoarea verificare pe minut. Valori egale fixează intervalul. Modificările se calculează de la ultima decizie.');
+tz_def('NPC_ADMIN_RAIDS', 'Ținte permise pentru raiduri');
+tz_def('NPC_ADMIN_RAID_HELP', 'Oazele ocupate includ atât jucători umani, cât și NPC. Debifează toate țintele pentru a opri raidurile noi. Trupele deja plecate își continuă drumul.');
+tz_def('NPC_ADMIN_ROLE', 'Rol');
+tz_def('NPC_ADMIN_SHARE', 'Pondere (%)');
+tz_def('NPC_ADMIN_COUNT', 'Țintă');
+tz_def('NPC_ADMIN_ACTIVE', 'Activi');
+tz_def('NPC_ADMIN_TOTAL', 'Total');
+tz_def('NPC_ADMIN_RETIRE', 'NPC păstrează conturile, satele și rapoartele. Devin inactivi după terminarea deplasărilor și ofertelor. La creșterea țintei sunt reactivați întâi cei cu rolul cerut.');
+tz_def('NPC_ADMIN_SAVE', 'Salvează setările');
+tz_def('NPC_ADMIN_ORDER', 'Minimul nu poate depăși maximul.');
+tz_def('NPC_ADMIN_TURNS', 'Ultimele decizii ale satelor');
+tz_def('NPC_ADMIN_PLAYER', 'Jucător');
+tz_def('NPC_ADMIN_VILLAGE', 'Sat');
+tz_def('NPC_ADMIN_AGE', 'Timp scurs');
+tz_def('NPC_ADMIN_NEXT', 'Următoarea verificare');
+tz_def('NPC_ADMIN_DECISION', 'Ultima decizie');
+tz_def('NPC_ADMIN_DUE', 'Scadent');
+tz_def('NPC_ADMIN_WAIT', 'În așteptarea primei decizii');
+tz_def('NPC_ADMIN_MINUTES', '%d min');
+tz_def('NPC_ADMIN_IN_MINUTES', 'Peste %d min');
+tz_def('NPC_ADMIN_DIPLO', 'Decizii diplomatice din ultimele șapte zile');
+tz_def('NPC_ADMIN_NO_EVENTS', 'Nicio alianță fondată și nicio invitație trimisă, acceptată sau refuzată.');
+tz_def('NPC_ADMIN_REASON', 'Decizie și motiv');
+tz_def('NPC_ADMIN_FARMER', 'Fermier');
+tz_def('NPC_ADMIN_TRADER', 'Negustor');
+tz_def('NPC_ADMIN_DEFENDER', 'Apărător');
+tz_def('NPC_ADMIN_RAIDER', 'Jefuitor');
+tz_def('NPC_ADMIN_SETTLER', 'Expansionist');
+tz_def('NPC_ADMIN_HUMAN_VILLAGE', 'Sate ale jucătorilor umani');
+tz_def('NPC_ADMIN_BOT_VILLAGE', 'Sate NPC');
+tz_def('NPC_ADMIN_FREE_OASIS', 'Oaze neocupate');
+tz_def('NPC_ADMIN_OWNED_OASIS', 'Oaze ocupate');
+tz_def('NPC_ADMIN_BAD_TOTAL', 'Introdu numere întregi nenegative și procente între 0 și 100.');
+tz_def('NPC_ADMIN_BAD_SUM', 'Procentele trebuie să însumeze 100%.');
+tz_def('NPC_ADMIN_BAD_TARGET', 'Țintă de raid nevalidă.');
+tz_def('NPC_ADMIN_BAD_RANGE', 'Intervalul trebuie să fie un număr întreg între 60 și 86400 de secunde.');
+
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////
 //                                             TRAVIANZ                                             //

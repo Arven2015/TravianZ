@@ -167,6 +167,13 @@ class Automation {
         	fclose($file);
         }
         
+        try {
+            require_once __DIR__.'/BotPopulation.php';
+            BotPopulation::tick($GLOBALS['database']);
+        } catch (Throwable $error) {
+            error_log('BotPopulation: '.$error->getMessage());
+        }
+
         $this->MasterBuilder();
         $this->updateGeneralAttack();
         $this->checkInvitedPlayes();

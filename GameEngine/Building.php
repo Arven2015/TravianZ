@@ -1056,7 +1056,7 @@ class Building {
 	B-W2: cazuri speciale + tabel declarativ (BUILD_REQUIREMENTS)
 	*****************************************/
 
-	private function meetRequirement($gid) {
+	public function meetRequirement($gid) {
 
     switch ($gid) {
 

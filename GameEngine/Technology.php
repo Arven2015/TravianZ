@@ -555,7 +555,7 @@ class Technology {
         return ceil($database->getArtifactsValueInfluence($who, $vid, 4, $upkeep, false));
 	}
 
-    private function trainUnit($unit, $amt, $great = false) {
+    public function trainUnit($unit, $amt, $great = false) {
 		global $database, ${'u'.$unit}, $village;
 		
 		if (!$database->getTrainingLock($village->wid)) return;

@@ -8,6 +8,52 @@ if (!function_exists('tz_def')) {
     function tz_def($k, $v) { if (!defined($k)) { define($k, $v); } }
 }
 
+// NPC administration
+tz_def('NPC_ADMIN_TITLE', 'Joueurs PNJ');
+tz_def('NPC_ADMIN_SETTINGS', 'Paramètres des joueurs PNJ');
+tz_def('NPC_ADMIN_SAVED', 'Paramètres enregistrés.');
+tz_def('NPC_ADMIN_TARGET', 'Effectif cible');
+tz_def('NPC_ADMIN_INTERVAL', 'Intervalle entre décisions par village (secondes)');
+tz_def('NPC_ADMIN_MIN', 'Minimum');
+tz_def('NPC_ADMIN_MAX', 'Maximum');
+tz_def('NPC_ADMIN_INTERVAL_HELP', 'Chaque village tire son délai au hasard et agit au prochain contrôle par minute. Deux valeurs identiques fixent le délai. Le calcul repart de la dernière décision.');
+tz_def('NPC_ADMIN_RAIDS', 'Cibles de pillage autorisées');
+tz_def('NPC_ADMIN_RAID_HELP', 'Les oasis occupées peuvent appartenir à un joueur humain ou PNJ. Décochez tout pour arrêter les nouveaux pillages. Les troupes en route poursuivent leur marche.');
+tz_def('NPC_ADMIN_ROLE', 'Rôle');
+tz_def('NPC_ADMIN_SHARE', 'Part (%)');
+tz_def('NPC_ADMIN_COUNT', 'Cible');
+tz_def('NPC_ADMIN_ACTIVE', 'Actifs');
+tz_def('NPC_ADMIN_TOTAL', 'Total');
+tz_def('NPC_ADMIN_RETIRE', 'Les PNJ conservent comptes, villages et rapports. Ils se mettent en pause après leurs trajets et offres. Augmenter la cible réactive en priorité les PNJ du rôle demandé.');
+tz_def('NPC_ADMIN_SAVE', 'Enregistrer');
+tz_def('NPC_ADMIN_ORDER', 'Le minimum ne peut pas dépasser le maximum.');
+tz_def('NPC_ADMIN_TURNS', 'Dernières décisions des villages');
+tz_def('NPC_ADMIN_PLAYER', 'Joueur');
+tz_def('NPC_ADMIN_VILLAGE', 'Village');
+tz_def('NPC_ADMIN_AGE', 'Temps écoulé');
+tz_def('NPC_ADMIN_NEXT', 'Prochain contrôle possible');
+tz_def('NPC_ADMIN_DECISION', 'Dernière décision');
+tz_def('NPC_ADMIN_DUE', 'À traiter');
+tz_def('NPC_ADMIN_WAIT', 'En attente de la première décision');
+tz_def('NPC_ADMIN_MINUTES', '%d min');
+tz_def('NPC_ADMIN_IN_MINUTES', 'Dans %d min');
+tz_def('NPC_ADMIN_DIPLO', 'Décisions diplomatiques des sept derniers jours');
+tz_def('NPC_ADMIN_NO_EVENTS', 'Aucune fondation d’alliance ni invitation envoyée, acceptée ou refusée.');
+tz_def('NPC_ADMIN_REASON', 'Décision et motif');
+tz_def('NPC_ADMIN_FARMER', 'Agriculteur');
+tz_def('NPC_ADMIN_TRADER', 'Marchand');
+tz_def('NPC_ADMIN_DEFENDER', 'Défenseur');
+tz_def('NPC_ADMIN_RAIDER', 'Pillard');
+tz_def('NPC_ADMIN_SETTLER', 'Expansionniste');
+tz_def('NPC_ADMIN_HUMAN_VILLAGE', 'Villages humains');
+tz_def('NPC_ADMIN_BOT_VILLAGE', 'Villages PNJ');
+tz_def('NPC_ADMIN_FREE_OASIS', 'Oasis inoccupées');
+tz_def('NPC_ADMIN_OWNED_OASIS', 'Oasis occupées');
+tz_def('NPC_ADMIN_BAD_TOTAL', 'Saisissez des entiers positifs ou nuls et des pourcentages de 0 à 100.');
+tz_def('NPC_ADMIN_BAD_SUM', 'La somme des pourcentages doit être de 100 %.');
+tz_def('NPC_ADMIN_BAD_TARGET', 'Cible de pillage non valide.');
+tz_def('NPC_ADMIN_BAD_RANGE', 'L’intervalle doit être un entier de 60 à 86400 secondes.');
+
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////
 //                                             TRAVIANZ                                             //

@@ -160,6 +160,7 @@ $role = $_SESSION['access'] == ADMIN ? 'Administrator' : 'MultiHunter';
       <h2><?php echo ADM_QUICK_ACTIONS; ?></h2>
       <a href="admin.php?p=search"><?php echo ADM_QA_SEARCH; ?></a>
       <a href="admin.php?p=ban"><?php echo ADM_QA_BAN; ?></a>
+      <?php if ((int)$_SESSION['access'] === (int)ADMIN): ?><a href="admin.php?p=botPlayers"><?= e(NPC_ADMIN_SETTINGS) ?></a><?php endif ?>
       <a href="admin.php?p=map"><?php echo ADM_QA_MAP; ?></a>
       <a href="admin.php?p=natars"><?php echo ADM_QA_NATARS; ?></a>
       <a href="admin.php?p=addUser"><?php echo ADM_QA_ADD_USER; ?></a>

@@ -326,7 +326,7 @@ class Units {
         return false;
     }
 
-    private function validateTargetPlayer($id, $isOasis, &$villageInfo) {
+    public function validateTargetPlayer($id, $isOasis, &$villageInfo, $missionType = null) {
         global $database, $village;
 
         //check if the attacked village/oasis' owner is under beginners protection
@@ -347,7 +347,7 @@ class Units {
         //check if the user' is on the vacation mode:
         if($database->getvacmodexy($id)) return "User is on vacation mode";
         // jucator protejat prin PROTECTED_PLAYERS
-        if($this->isProtectedTarget($villageOwner, isset($_POST['c']) ? $_POST['c'] : 0)) {
+        if($this->isProtectedTarget($villageOwner, $missionType ?? ($_POST['c'] ?? 0))) {
             return "This player is protected from attacks.";
         }
 

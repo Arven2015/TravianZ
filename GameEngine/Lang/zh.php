@@ -8,6 +8,52 @@ if (!function_exists('tz_def')) {
     function tz_def($k, $v) { if (!defined($k)) { define($k, $v); } }
 }
 
+// NPC administration
+tz_def('NPC_ADMIN_TITLE', '假人玩家');
+tz_def('NPC_ADMIN_SETTINGS', '假人玩家配置');
+tz_def('NPC_ADMIN_SAVED', '已保存假人玩家配置。');
+tz_def('NPC_ADMIN_TARGET', '目标总数');
+tz_def('NPC_ADMIN_INTERVAL', '每村行动间隔（秒）');
+tz_def('NPC_ADMIN_MIN', '最短');
+tz_def('NPC_ADMIN_MAX', '最长');
+tz_def('NPC_ADMIN_INTERVAL_HELP', '每次决策后随机等待这个范围内的秒数，到期后在下一次每分钟检查时行动。两个值相同即为固定间隔。修改后会从各村上次决策重新计算。');
+tz_def('NPC_ADMIN_RAIDS', '掠夺派允许攻击的目标');
+tz_def('NPC_ADMIN_RAID_HELP', '已占领绿洲包含真人和假人占领的绿洲。全部取消可停止新的掠夺，已出发的部队继续行军。');
+tz_def('NPC_ADMIN_ROLE', '类型');
+tz_def('NPC_ADMIN_SHARE', '占比 (%)');
+tz_def('NPC_ADMIN_COUNT', '目标人数');
+tz_def('NPC_ADMIN_ACTIVE', '当前启用');
+tz_def('NPC_ADMIN_TOTAL', '合计');
+tz_def('NPC_ADMIN_RETIRE', '减少人数时保留账号、村庄和战报；已有行军和市场挂单结束后停用。增加人数时优先恢复同类型账号。');
+tz_def('NPC_ADMIN_SAVE', '保存设置');
+tz_def('NPC_ADMIN_ORDER', '最短间隔不能大于最长间隔。');
+tz_def('NPC_ADMIN_TURNS', '最近的村庄决策');
+tz_def('NPC_ADMIN_PLAYER', '玩家');
+tz_def('NPC_ADMIN_VILLAGE', '村庄');
+tz_def('NPC_ADMIN_AGE', '距今');
+tz_def('NPC_ADMIN_NEXT', '下次检查资格');
+tz_def('NPC_ADMIN_DECISION', '最近一次决策');
+tz_def('NPC_ADMIN_DUE', '已到期');
+tz_def('NPC_ADMIN_WAIT', '等待首次决策');
+tz_def('NPC_ADMIN_MINUTES', '%d 分钟');
+tz_def('NPC_ADMIN_IN_MINUTES', '%d 分钟后');
+tz_def('NPC_ADMIN_DIPLO', '最近七天的外交决定');
+tz_def('NPC_ADMIN_NO_EVENTS', '尚无建盟、邀请、入盟或拒绝邀请的记录。');
+tz_def('NPC_ADMIN_REASON', '决定及依据');
+tz_def('NPC_ADMIN_FARMER', '种田派');
+tz_def('NPC_ADMIN_TRADER', '商人派');
+tz_def('NPC_ADMIN_DEFENDER', '守盟派');
+tz_def('NPC_ADMIN_RAIDER', '掠夺派');
+tz_def('NPC_ADMIN_SETTLER', '扩张派');
+tz_def('NPC_ADMIN_HUMAN_VILLAGE', '真人村庄');
+tz_def('NPC_ADMIN_BOT_VILLAGE', '假人村庄');
+tz_def('NPC_ADMIN_FREE_OASIS', '无主绿洲');
+tz_def('NPC_ADMIN_OWNED_OASIS', '已占领绿洲');
+tz_def('NPC_ADMIN_BAD_TOTAL', '请输入有效的非负整数，占比范围为 0 到 100。');
+tz_def('NPC_ADMIN_BAD_SUM', '五种类型的占比合计必须为 100%。');
+tz_def('NPC_ADMIN_BAD_TARGET', '掠夺目标选项无效。');
+tz_def('NPC_ADMIN_BAD_RANGE', '行动间隔必须是 60 到 86400 秒之间的整数。');
+
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////
 //                                             TRAVIANZ                                             //

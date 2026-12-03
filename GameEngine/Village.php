@@ -26,7 +26,7 @@
 ##                   ActionControl() in bootstrap; static guards removed       ##
 #################################################################################
 
-include_once("Session.php");
+if (PHP_SAPI !== "cli" || !defined("BOT_VILLAGE_WORKER")) include_once("Session.php");
 include_once("Building.php");
 include_once("Market.php");
 include_once("GameEngine/Units.php");
@@ -464,6 +464,7 @@ class Village {
 // constructor (load -> production tick -> ActionControl). Village.php is
 // include_once-d, so this block runs only once per request.
 // "new Village" stays safe for additional instances (admin switch).
+if (PHP_SAPI === "cli" && defined("BOT_VILLAGE_WORKER")) return;
 $village = new Village;
 $village->tick();
 $village->ActionControl();
