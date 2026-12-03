@@ -6,9 +6,11 @@
 final class BotTasks
 {
     private const NAMES = [1=>'伐木场',2=>'黏土坑',3=>'铁矿',4=>'农田',10=>'仓库',11=>'粮仓',
-        8=>'磨坊',9=>'烘焙坊',12=>'铁匠铺',13=>'军械库',18=>'大使馆',20=>'马厩',21=>'工坊',22=>'学院',24=>'市政厅',28=>'商栈',15=>'中心大楼',16=>'集结点',17=>'市场',19=>'兵营',25=>'行宫',44=>'指挥中心'];
+        8=>'磨坊',9=>'烘焙坊',12=>'铁匠铺',13=>'军械库',23=>'山洞',18=>'大使馆',20=>'马厩',21=>'工坊',22=>'学院',24=>'市政厅',28=>'商栈',15=>'中心大楼',16=>'集结点',17=>'市场',19=>'兵营',25=>'行宫',44=>'指挥中心'];
     private const RES = ['wood','clay','iron','crop'];
     private const RES_LABEL = ['wood'=>'木材','clay'=>'黏土','iron'=>'铁','crop'=>'粮食'];
+
+    private array $grudges=[]; // attacker IDs, strongest evidence first
 
     public function __construct(private $db, private $v, private $b, private array $user, private int $raidMask=15) {}
 
@@ -107,7 +109,8 @@ final class BotTasks
         $oasis=($this->raidMask & BotPopulation::FREE_OASIS) ? $sql->query($neutral)->fetch_row() : null;
         // Choose the target class before distance sorting: the many adjacent
         // oases would otherwise almost always hide populated villages.
-        if (($this->raidMask & (BotPopulation::HUMAN_VILLAGE | BotPopulation::BOT_VILLAGE | BotPopulation::OWNED_OASIS)) && (!$oasis || random_int(0,1)===1)) {
+        $preferOasis=$oasis && random_int(0,1)===0;
+        if (($this->raidMask & (BotPopulation::HUMAN_VILLAGE | BotPopulation::BOT_VILLAGE | BotPopulation::OWNED_OASIS)) && (!$preferOasis || $this->grudges)) {
             $nearby="SELECT w.id,v.wref AS home,v.owner,0 AS oasis,$distance AS dist
                 FROM {$p}wdata w JOIN {$p}vdata v ON v.wref=w.id WHERE $near
                 UNION ALL SELECT w.id,v.wref,v.owner,1,$distance
@@ -120,14 +123,21 @@ final class BotTasks
                 AND NOT EXISTS (SELECT 1 FROM {$p}diplomacy d WHERE d.accepted=1 AND d.type IN (1,2)
                     AND ((d.alli1=? AND d.alli2=u.alliance) OR (d.alli2=? AND d.alli1=u.alliance)))
                 ORDER BY t.dist,t.id",[$uid,USER,$alliance,$alliance,$alliance]);
+            $fallback=null;
             foreach ($candidates as $t) {
+                $enemy=isset($this->grudges[(int)$t['owner']]);
+                if (!$enemy && ($preferOasis || $fallback)) continue;
                 $category=$t['oasis'] ? BotPopulation::OWNED_OASIS
                     : ($t['bot_uid']===null ? BotPopulation::HUMAN_VILLAGE : BotPopulation::BOT_VILLAGE);
                 if (!($this->raidMask & $category)) continue;
                 $info=null;
                 if ($units->validateTargetPlayer((int)$t['home'],false,$info,4)!=='') continue;
-                return [(int)$t['id'],BotPopulation::RAID_TARGETS[$category]];
+                $target=[(int)$t['id'],BotPopulation::RAID_TARGETS[$category]];
+                if ($enemy) return [...$target,(int)$t['owner']];
+                if (!$this->grudges) return $target;
+                $fallback=$target;
             }
+            if ($fallback) return $fallback;
         }
         return $oasis ? [(int)$oasis[0],'无主绿洲'] : null;
     }
@@ -144,7 +154,16 @@ final class BotTasks
             if ($v->unitarray["u$unit"]<3 || min($v->awood,$v->aclay,$v->airon,$v->acrop)<750) return null;
             $count=count($this->db->getProfileVillages($this->user['id']));
             if ($this->user['cp']<($GLOBALS['cp'.CP][$count+1]??PHP_INT_MAX)) return null;
-            $tile=$sql->query("SELECT w.id FROM {$p}wdata w WHERE $near AND w.occupied=0 AND w.oasistype=0 AND w.fieldtype>0 ORDER BY $distance LIMIT 1")->fetch_row();
+            $safetyOrder='';
+            if ($this->grudges) {
+                $owners=implode(',',array_keys($this->grudges)); // integer player IDs from reports
+                $width=2*WORLD_MAX+1;
+                $dx="LEAST(ABS(w.x-e.x),$width-ABS(w.x-e.x))";
+                $dy="LEAST(ABS(w.y-e.y),$width-ABS(w.y-e.y))";
+                $safetyOrder="LEAST(36,COALESCE((SELECT MIN(POW($dx,2)+POW($dy,2)) FROM {$p}vdata ev
+                    JOIN {$p}wdata e ON e.id=ev.wref WHERE ev.owner IN ($owners)),36)) DESC,";
+            }
+            $tile=$sql->query("SELECT w.id FROM {$p}wdata w WHERE $near AND w.occupied=0 AND w.oasistype=0 AND w.fieldtype>0 ORDER BY $safetyOrder $distance,w.id LIMIT 1")->fetch_row();
             if (!$tile) return null;
             $to=(int)$tile[0];
             $duration=$units->getWalkingTroopsTime($wid,$to,0,0,[300],0);
@@ -157,7 +176,7 @@ final class BotTasks
         $cavalry=self::CAVALRY[(int)$this->user['tribe']];
         if ($role==='raider' && $v->unitarray["u$cavalry"]>=10) $unit=$cavalry;
         $slot=(($unit-1)%10)+1;
-        $qty=intdiv((int)$v->unitarray["u$unit"],2);
+        $qty=intdiv((int)$v->unitarray["u$unit"],$role==='defender' && $this->grudges ? 4 : 2);
         if ($qty<5) return null;
         if ($role==='raider') {
             $tile=$this->raidTarget($near,$distance);
@@ -181,7 +200,7 @@ final class BotTasks
         if ($type===4 && in_array($tile[1], [BotPopulation::RAID_TARGETS[BotPopulation::HUMAN_VILLAGE],BotPopulation::RAID_TARGETS[BotPopulation::BOT_VILLAGE]], true) && $this->db->hasBeginnerProtection($wid)) {
             $this->db->updateUserField($this->user['id'],'protect',0,1);
         }
-        return ($type===4?'前往'.$tile[1].'掠夺':'增援遭到攻击的盟村')."：{$qty}名".($slot===1?'步兵':'骑兵')."，目标 $to";
+        return ($type===4?(isset($tile[2])?'反击玩家 #'.$tile[2].'，前往':'前往').$tile[1].'掠夺':'增援遭到攻击的盟村')."：{$qty}名".($slot===1?'步兵':'骑兵')."，目标 $to";
     }
 
     public static function stage(int $population): int
@@ -197,11 +216,22 @@ final class BotTasks
             'farmer'=>'磨坊与烘焙坊','trader'=>'高级市场与商栈','defender'=>'城防与军械库',
             'raider'=>'马厩、工坊与骑兵','settler'=>'多村扩张与市政厅'
         };
+        $memory=BotDiplomacy::attackMemory($this->db->dblink,(int)$this->user['id']);
+        $this->grudges=array_filter($memory,fn($entry)=>$entry['repeated']);
         $result=null;
         if ($this->v->capital && $stage>=2) {
             $result=BotDiplomacy::act($this->db,$this->user,(int)$this->b->getTypeLevel(18));
         }
         $result??=$this->villageDecision($role,$stage);
+        if ($memory) {
+            $peer=array_key_first($memory);
+            $name=$this->db->getUserField($peer,'username',0) ?: "#$peer";
+            $result.="（近7天被{$name}攻击{$memory[$peer]['recent']}次";
+            $result.=$this->grudges ? '，'.match($role){
+                'farmer'=>'优先山洞与城墙','trader'=>'避开仇家的挂单','defender'=>'增援最多派四分之一',
+                'raider'=>'优先合法反击目标','settler'=>'选址避开仇家村庄'
+            }.'）' : '，保持警戒）';
+        }
         return "【{$label}｜{$longTerm}】{$result}";
     }
 
@@ -245,7 +275,7 @@ final class BotTasks
         return '学院开始研究本族骑兵';
     }
 
-    private function buyOffer(): ?string
+    private function buyOffer(bool $avoidEnemies=false): ?string
     {
         global $market;
         $v=$this->v; $p=TB_PREFIX; $wid=(int)$v->wid;
@@ -256,8 +286,10 @@ final class BotTasks
         $budget=min(200,intdiv($stock[$give]-$stock[$want],2));
         if ($budget<30 || $this->db->totalMerchantUsed($wid,false)>=$this->b->getTypeLevel(17)) return null;
         $room=($want===4?$v->maxcrop:$v->maxstore)-$stock[$want];
+        $exclude='';
+        if ($avoidEnemies && $this->grudges) $exclude=' AND s.owner NOT IN ('.implode(',',array_keys($this->grudges)).')';
         $offer=$this->db->dblink->execute_query("SELECT m.id FROM {$p}market m JOIN {$p}vdata s ON s.wref=m.vref
-            WHERE m.accept=0 AND m.alliance=0 AND s.owner<>? AND m.gtype=? AND m.wtype=?
+            WHERE m.accept=0 AND m.alliance=0 AND s.owner<>? AND m.gtype=? AND m.wtype=? $exclude
             AND m.wamt BETWEEN 1 AND ? AND m.gamt BETWEEN GREATEST(30,m.wamt) AND ? ORDER BY m.id LIMIT 1",
             [$this->user['id'],$want,$give,$budget,(int)$room])->fetch_row();
         if ($offer && $market->completeBotOffer((int)$offer[0])) return '接受市场挂单，商人已出发交换'.self::RES_LABEL[self::RES[$want-1]];
@@ -278,6 +310,10 @@ final class BotTasks
             'settler'=>[[15,5],[10,3],[11,3],[16,1],[$residence,10]],
         };
         $reason=match($role){'farmer'=>'提高最低资源时产','trader'=>'建立贸易能力','defender'=>'准备村防和增援','raider'=>'集结掠夺队','settler'=>'为移民和分村做准备'};
+        if ($role==='farmer' && $this->grudges) {
+            $goals=[[23,3],[$wall,2]];
+            if ($b->getTypeLevel(23)<3 || $b->getTypeLevel($wall)<2) $reason='连续遇袭，保护库存与村庄';
+        }
         $goals=array_merge($goals,$this->advancedGoals($role,$stage,$wall,$residence));
         // Reserve regular building turns so repeated training and market offers
         // cannot consume every opportunity to pursue the longer-term plan.
@@ -287,7 +323,7 @@ final class BotTasks
                 if ($b->getTypeLevel($gid)<$level) return $this->build($gid,$reason,0,$gid<=4);
             }
         }
-        if ($stage>=2 && $b->getTypeLevel(17)>0 && ($result=$this->buyOffer())) return $result;
+        if ($stage>=2 && $b->getTypeLevel(17)>0 && ($result=$this->buyOffer($role==='trader'))) return $result;
         if ($role==='raider' && $stage>=3 && $b->getTypeLevel(20)>0 && ($result=$this->cavalry())) return $result;
         if ($role==='trader' && $b->getTypeLevel(17)>0 && ($result=$this->trade())) return $result;
         if (in_array($role,['defender','raider','settler'],true) && $b->getTypeLevel(16)>0) {

@@ -27,6 +27,32 @@ final class BotDiplomacy
         return $contacts;
     }
 
+    /** Two hits no more than seven days apart start a grudge. Keep it until
+     * seven quiet days have passed since that player's most recent hit. */
+    public static function attackMemory(mysqli $sql, int $uid): array
+    {
+        $week=7*86400;
+        $now=time();
+        $rows=$sql->execute_query("SELECT SUBSTRING_INDEX(data, ',', 1) AS attacker,time
+            FROM ".TB_PREFIX."ndata WHERE uid=? AND ntype IN (4,5,6,7) AND time BETWEEN ? AND ?
+            ORDER BY time,id",[$uid,$now-2*$week,$now]);
+        $memory=[];
+        foreach ($rows as $row) {
+            $peer=(int)$row['attacker']; $when=(int)$row['time'];
+            if ($peer<=3 || $peer===$uid) continue;
+            if (!isset($memory[$peer]) || $when-$memory[$peer]['last']>$week) {
+                $memory[$peer]=['last'=>$when,'recent'=>0,'repeated'=>false];
+            } else {
+                $memory[$peer]['repeated']=true;
+            }
+            $memory[$peer]['last']=$when;
+            if ($when >= $now-$week) $memory[$peer]['recent']++;
+        }
+        $memory=array_filter($memory,fn($entry)=>$entry['recent']>0);
+        uasort($memory,fn($a,$b)=>[$b['repeated'],$b['recent'],$b['last']] <=> [$a['repeated'],$a['recent'],$a['last']]);
+        return $memory;
+    }
+
     private static function reason(array $c): string
     {
         return "近7天到货{$c['delivery']}次、增援{$c['support']}次、遇袭{$c['attack']}次";
