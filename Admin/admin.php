@@ -875,7 +875,6 @@ body.app #menu li.sub ul li a:hover{color:#d97706!important}
                         <li class="sub"><a href="#"><?php echo ADMIN_USERS; ?></a>
                             <ul>
                                 <li><a href="?p=users"><?php echo ADMIN_LIST_USERS; ?></a></li>
-                                <li><a href="?p=botPlayers"><?= e(NPC_ADMIN_TITLE) ?></a></li>
                                 <li><a href="?p=addUsers"><?php echo ADMIN_CREATE_USERS; ?></a></li>
 								<li><a href="?p=multiacc"><font color="Red"><b><?php echo ADMIN_MULTI_ACCOUNT_DETECTION; ?></b></font></a></li>
                                 <li><a href="?p=pushprot"><font color="Red"><b><?php echo ADMIN_PUSH_PROTECTION; ?></b></font></a></li>
