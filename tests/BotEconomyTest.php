@@ -148,3 +148,106 @@ check(str_contains(runTurn($wid),'接受市场挂单'),'Single merchant did not 
 check(!one("SELECT id FROM eco_market WHERE id=$local") && !one("SELECT id FROM eco_market WHERE vref=$wid") && one("SELECT id FROM eco_market WHERE id=$far"),'Standing offer replacement was inconsistent');
 check((int)one("SELECT wood FROM eco_vdata WHERE wref=$wid")['wood']===170,'Refund or reserve incorrect on replacement');
 echo "Single-merchant replacement and failed-match rollback verified\n";
+
+/** Late-game fixtures advance only the clock/stock and completed levels.
+ * All decisions, prerequisite checks, costs and new queue entries are real. */
+function matureVillage(int $wid, array $city, bool $capital=true): void {
+    global $db;
+    $db->query("DELETE FROM eco_bdata WHERE wid=$wid");
+    $db->query("UPDATE eco_vdata SET pop=150,capital=".(int)$capital.",maxstore=2200000,maxcrop=2200000 WHERE wref=$wid");
+    $slots=[];
+    for ($i=1;$i<=18;$i++) $slots[]="f$i=".($capital?20:10);
+    $next=19;
+    foreach ($city as $gid=>$level) {
+        if ($gid===16) $slot=39;
+        elseif ($gid===32) $slot=40;
+        else $slot=$next++;
+        $slots[]="f{$slot}t=$gid,f$slot=$level";
+    }
+    for ($i=$next;$i<=38;$i++) $slots[]="f{$i}t=0,f$i=0";
+    $db->query('UPDATE eco_fdata SET '.implode(',',$slots)." WHERE vref=$wid");
+    stock($wid,2200000,2200000,2200000,2200000);
+}
+function nextJob(int $wid): array {
+    runTurn($wid);
+    return one("SELECT id,field,type,level FROM eco_bdata WHERE wid=$wid ORDER BY id LIMIT 1");
+}
+$common=[15=>20,16=>20,10=>20,11=>20,17=>20,18=>20];
+$farm=$common+[8=>5,9=>5,5=>5,6=>5,7=>5,37=>20,23=>10];
+// A legal 1x-storage capital: seven great warehouses and four great
+// granaries, in addition to the two ordinary stores. Use actual table
+// capacities rather than assigning an unreachable balance to a small town.
+require_once 'GameEngine/Data/buidata.php';
+$capitalLayout=$common+[8=>5,9=>5,5=>5,6=>5];
+matureVillage(201,$capitalLayout);
+$db->query("INSERT INTO eco_artefacts(vref,owner,type,size,active,del) VALUES(201,101,6,1,1,0)");
+$empty=19+count($capitalLayout)-1; // The rally point uses its dedicated slot.
+foreach ([38=>7,39=>4] as $store=>$copies) {
+    for ($i=0;$i<$copies;$i++,$empty++) {
+        check($empty<=38,'Fixture exceeded legal building plots');
+        $db->query("UPDATE eco_fdata SET f{$empty}t=$store,f$empty=20 WHERE vref=201");
+    }
+}
+$capacity=($bid10[20]['attri']+7*$bid38[20]['attri'])*STORAGE_MULTIPLIER;
+$grain=($bid11[20]['attri']+4*$bid39[20]['attri'])*STORAGE_MULTIPLIER;
+$db->query("UPDATE eco_vdata SET maxstore=$capacity,maxcrop=$grain WHERE wref=201");
+$fields=one('SELECT * FROM eco_fdata WHERE vref=201');
+foreach ([1,2,3,4] as $gid) {
+    $slot=1;
+    while ((int)$fields["f{$slot}t"]!==$gid) $slot++;
+    $db->query("UPDATE eco_fdata SET f$slot=10 WHERE vref=201");
+    for ($level=11;$level<=20;$level++) {
+        stock(201,$capacity,$capacity,$capacity,$grain);
+        $job=nextJob(201);
+        check($job && (int)$job['field']===$slot && (int)$job['level']===$level, "Missing capital GID $gid L$level: ".json_encode($job));
+        $database->finishBuildingLevel(201,$slot,$level,$gid);
+        $database->deleteBuildings(201,[$job['id']]);
+    }
+}
+check(!nextJob(201),'Capital exceeded game caps or selected an ineligible tribal building');
+$db->query("DELETE FROM eco_artefacts WHERE owner=101");
+matureVillage(201,$farm,false);
+check(!nextJob(201),'Ordinary village queued level 11 or an illegal building');
+echo "All four capital field types queued levels 11 through 20; ordinary village stopped at 10\n";
+
+matureVillage(201,$farm);
+check(!nextJob(201),'Teutons planned Egyptian waterworks on an available plot');
+$db->query("UPDATE eco_users SET tribe=7 WHERE id=101");
+$special=nextJob(201);
+check($special && (int)$special['type']===45,'Eligible Egyptian farmer did not build waterworks');
+$db->query("UPDATE eco_users SET tribe=2 WHERE id=101");
+echo "Tribal building excluded for Teutons and unlocked for Egyptians\n";
+
+// Five distinct mature cities, each with a previously uncovered or capped target.
+foreach ([
+    201=>[$farm,5,4], 202=>[$common+[28=>3,19=>20,22=>20,12=>20,20=>20,27=>20],28,3],
+    203=>[$common+[32=>20,19=>20,13=>8,22=>20,23=>10,46=>20,37=>20,26=>20,34=>20],13,8],
+    204=>[$common+[19=>20,22=>20,12=>20,20=>20,21=>20,37=>20,35=>10],14,0],
+    205=>[$common+[25=>20,24=>1,22=>20,19=>20,37=>20,27=>20],24,1],
+] as $wid=>[$city,$gid,$level]) {
+    if ($level) $city[$gid]=$level;
+    matureVillage($wid,$city);
+    $db->query("UPDATE eco_units SET u11=30,u15=15,u20=3 WHERE vref=$wid");
+    $db->query("UPDATE eco_tdata SET t15=1 WHERE vref=$wid");
+    $job=nextJob($wid);
+    check($job && (int)$job['type']===$gid && (int)$job['level']===$level+1, "Unexpected mature goal at $wid: ".json_encode($job));
+}
+echo "All five roles continued their own mature construction paths\n";
+
+// A full store isn't an expandable plot. Reserve a new plot, then upgrade
+// that unfinished store; the great store is only an option with its artefact.
+matureVillage(201,$farm);
+$db->query("UPDATE eco_fdata SET f1=19 WHERE vref=201");
+$db->query("UPDATE eco_vdata SET maxstore=80000,maxcrop=80000 WHERE wref=201");
+stock(201,80000,80000,80000,80000);
+$job=nextJob(201);
+check($job && (int)$job['type']===10 && (int)$job['level']===1,'Expected second ordinary warehouse');
+$database->finishBuildingLevel(201,$job['field'],1,10);
+$database->deleteBuildings(201,[$job['id']]);
+$next=nextJob(201);
+check($next && $next['field']===$job['field'] && (int)$next['level']===2,'Did not finish existing second store');
+$database->deleteBuildings(201,[$next['id']]);
+$db->query("INSERT INTO eco_artefacts(vref,owner,type,size,active,del) VALUES(201,101,6,1,1,0)");
+$great=nextJob(201);
+check($great && (int)$great['type']===38,'Storage artefact did not unlock great warehouse');
+echo "Capacity bottleneck: extra warehouse, upgrade of same plot, and artefact-gated great warehouse verified\n";

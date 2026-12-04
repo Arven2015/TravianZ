@@ -1172,7 +1172,7 @@ class Building {
 	 * B-W1: cache pe instanta cheiat pe wid (erau doua static-uri identice,
 	 * ne-cheiate, in meetRequirement).
 	 */
-	private function hasGreatStoreArtefact() {
+	public function hasGreatStoreArtefact() {
 
     $wid = $this->vil->wid;
 
@@ -1269,32 +1269,19 @@ class Building {
 	$gid = tipul cladirii, $fieldId = slotul
 	*****************************************/
 
-	public function isMax($gid, $fieldId, $loop = 0) {
-
-    $dataarray = isset($GLOBALS['bid'.$gid]) ? $GLOBALS['bid'.$gid] : null;
-
-    $currentLevel = $this->vil->resarray['f'.$fieldId];
-
-    // special MH case
-    if ($this->sess->tribe == 0) {
-        return ($currentLevel == 20);
+    public function levelLimit(int $gid): int {
+        if ($this->sess->tribe == 0) return 20;
+        $levels = $GLOBALS['bid'.$gid] ?? [];
+        if (!$levels) return 0;
+        if ($gid <= 4) return count($levels) - ($this->vil->capital ? 1 : 11);
+        return count($levels);
     }
 
-    // resource fields
-    if ($gid <= 4) {
-
-        $maxLevel = (
-            $this->vil->capital == 1
-                ? (count($dataarray) - 1 - $loop)
-                : (count($dataarray) - 11 - $loop)
-        );
-
-        return ($currentLevel == $maxLevel);
+    public function isMax($gid, $fieldId, $loop = 0) {
+        $limit = $this->levelLimit((int)$gid);
+        if ($this->sess->tribe != 0) $limit -= $loop;
+        return $this->vil->resarray['f'.$fieldId] == $limit;
     }
-
-    // normal buildings
-    return ($currentLevel == (count($dataarray) - $loop));
-}
 
 	/*****************************************
 	Function to get type level

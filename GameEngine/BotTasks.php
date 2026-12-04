@@ -67,20 +67,117 @@ final class BotTasks
         $core = array_merge($opening, $starter, $earlySpecialty, $foundation);
         foreach ($core as $i=>$goal) $core[$i]['core'] = true;
         $goals = array_merge($core, $specialty, $this->advancedGoals($role, $stage, $wall, $residence));
-        foreach ($fields as $gid) $goals[] = [$gid, 10, true];
+        if ($stage>=3) $goals=array_merge($goals,$this->lateGoals($role,$fields,$wall,$residence));
+        foreach ($fields as $gid) $goals[] = [$gid, $this->b->levelLimit($gid), true];
         $goals[] = [10, 20];
         $goals[] = [11, 20];
         return $goals;
+    }
+
+    /** Mature villages advance in tiers so a single costly specialist building
+     * does not displace all production and logistics upgrades. Each list also
+     * contains the ordinary prerequisites for its advanced buildings.
+     */
+    private function lateGoals(string $role, array $fields, int $wall, int $residence): array
+    {
+        $city = match ($role) {
+            'farmer' => [15, 8, 9, 5, 6, 7, 16, 37, 45, 23],
+            'trader' => [17, 28, 10, 11, 15, 16, 19, 22, 12, 20, 18, 27],
+            'defender' => [$wall, 19, 13, 16, 22, 15, 18, 23, 36, 46, 48, 37, 29],
+            'raider' => [16, 14, 19, 22, 12, 20, 21, 15, 37, 35, 41, 29, 30, 49],
+            'settler' => [$residence, 24, 15, 22, 19, 16, 18, 37, 27],
+        };
+        // Stonework is a capital-only defensive path. The normal requirements
+        // decide between a palace and the Hun command center (and enforce one palace).
+        if ($role==='defender' && $this->v->capital) {
+            $city[] = (int)$this->user['tribe']===6 ? 44 : 26;
+            $city[] = 34;
+        }
+        // Use current demand to order the role's eligible choices within a tier.
+        $focus = match ($role) {
+            'farmer' => [[1=>5,2=>6,3=>7,4=>8][$fields[0]]],
+            'trader' => $this->db->totalMerchantUsed($this->v->wid,false)>0 ? [17,28] : [10,11],
+            'defender' => $this->grudges ? [$wall,23] : [19,13],
+            'raider' => $this->v->unitarray['u'.self::CAVALRY[(int)$this->user['tribe']]]>=10 ? [16,14] : [22,20],
+            'settler' => $this->v->unitarray['u'.((int)$this->user['tribe']*10)]>=3 ? [24,15] : [$residence,10,11],
+        };
+        $city = array_unique(array_merge($focus,$city,[15,10,11,17,18]));
+        $goals = [];
+        foreach ([5,10,15,20] as $tier) {
+            foreach ($fields as $gid) $goals[] = [$gid, min($tier, $this->b->levelLimit($gid)), true];
+            foreach ($city as $gid) $goals[] = [$gid, min($tier, $this->b->levelLimit($gid))];
+        }
+        return $goals;
+    }
+
+    /** Storage can span several plots. Prefer a great store when available;
+     * finish a partially built one before spending another city plot.
+     */
+    private function capacityUpgrade(int $ordinary, array $busy): ?array
+    {
+        foreach ([$ordinary===10 ? 38 : 39, $ordinary] as $gid) {
+            $limit = $this->b->levelLimit($gid);
+            $best = 0;
+            $empty = 0;
+            $unfinished = false;
+            for ($i=19; $i<=38; $i++) {
+                $type = (int)$this->v->resarray["f{$i}t"];
+                if (!$type && !$empty && !isset($busy[$i])) $empty=$i;
+                if ($type!==$gid || $this->v->resarray["f$i"] >= $limit) continue;
+                $unfinished = true;
+                if (!isset($busy[$i]) && (!$best || $this->v->resarray["f$i"]>$this->v->resarray["f$best"])) $best=$i;
+            }
+            if (!$best && !$unfinished && $empty && $this->b->meetRequirement($gid)) $best=$empty;
+            if ($best) return ['gid'=>$gid, 'slot'=>$best, 'level'=>1+(int)$this->v->resarray["f$best"],
+                'cost'=>$this->b->resourceRequired($best,$gid), 'core'=>true];
+        }
+        return null;
+    }
+
+    /** Once large storage is unlocked, keep enough vacant capital plots to
+     * pay the largest field upgrade. Count the eventual capacity of existing
+     * stores, so partially built stores don't reserve a second plot twice.
+     */
+    private function capitalStoragePlots(): int
+    {
+        if (!$this->v->capital || $this->b->getTypeLevel(15)<10 ||
+            (!$this->v->natar && !$this->b->hasGreatStoreArtefact())) return 0;
+        $required = [10=>0,11=>0];
+        for ($gid=1; $gid<=4; $gid++) {
+            $limit = $this->b->levelLimit($gid);
+            $lowest = $this->field($gid,false,[]);
+            if (!$lowest || $this->v->resarray['f'.$lowest]>=$limit) continue;
+            $cost = $GLOBALS['bid'.$gid][$limit];
+            $required[10] = max($required[10],$cost['wood'],$cost['clay'],$cost['iron']);
+            $required[11] = max($required[11],$cost['crop']);
+        }
+        for ($slot=19; $slot<=38; $slot++) {
+            $gid=(int)$this->v->resarray["f{$slot}t"];
+            if (!in_array($gid,[10,11,38,39],true)) continue;
+            $pool=in_array($gid,[10,38],true) ? 10 : 11;
+            $required[$pool]-=$GLOBALS['bid'.$gid][$this->b->levelLimit($gid)]['attri']*STORAGE_MULTIPLIER;
+        }
+        $plots=0;
+        foreach ([10=>38,11=>39] as $pool=>$great) {
+            $capacity=$GLOBALS['bid'.$great][$this->b->levelLimit($great)]['attri']*STORAGE_MULTIPLIER;
+            $plots+=(int)ceil(max(0,$required[$pool])/max(1,$capacity));
+        }
+        return $plots;
     }
 
     private function buildingPlan(array $goals): array
     {
         $plan = [];
         $busy = array_fill_keys(array_column($this->b->buildArray, 'field'), true);
+        $reserved = $this->capitalStoragePlots();
+        $vacant = 0;
+        for ($i=19; $i<=38; $i++) if (empty($this->v->resarray["f{$i}t"]) && !isset($busy[$i])) $vacant++;
         foreach ($goals as $goal) {
             [$gid, $target] = $goal;
             $slot = $this->field($gid, empty($goal[2]), $busy);
             if (!$slot || isset($busy[$slot])) continue;
+            if ($reserved && $vacant<=$reserved && $slot>=19 && $slot<=38 &&
+                empty($this->v->resarray["f{$slot}t"]) && !in_array($gid,[10,11,38,39],true)) continue;
             $level = (int)$this->v->resarray['f'.$slot];
             if ($level >= $target || isset($plan["$slot:$gid"])) continue;
             if (!$this->v->resarray["f{$slot}t"] && !$this->b->meetRequirement($gid)) continue;
@@ -90,16 +187,13 @@ final class BotTasks
             // Budget the store upgrade first if the intended item cannot fit.
             foreach ([10=>max($cost['wood'],$cost['clay'],$cost['iron']), 11=>$cost['crop']] as $store=>$amount) {
                 if ($amount <= ($store===10 ? $this->v->maxstore : $this->v->maxcrop)) continue;
-                $storeSlot = $this->field($store, true, $busy);
-                if (!$storeSlot || isset($busy[$storeSlot]) || isset($plan["$storeSlot:$store"])) continue;
-                if (!$this->v->resarray["f{$storeSlot}t"] && !$this->b->meetRequirement($store)) continue;
-                $upgrade = $this->b->resourceRequired($storeSlot, $store);
-                if ($upgrade['time']) {
-                    $plan["$storeSlot:$store"] = ['gid'=>$store, 'slot'=>$storeSlot,
-                        'level'=>1+(int)$this->v->resarray['f'.$storeSlot], 'cost'=>$upgrade, 'core'=>true];
+                $upgrade=$this->capacityUpgrade($store,$busy);
+                if ($upgrade) {
+                    $key=$upgrade['slot'].':'.$upgrade['gid'];
+                    $plan[$key] ??= $upgrade;
                 }
             }
-            $plan["$slot:$gid"] = ['gid'=>$gid, 'slot'=>$slot, 'level'=>$level+1, 'cost'=>$cost, 'core'=>!empty($goal['core'])];
+            $plan["$slot:$gid"] ??= ['gid'=>$gid, 'slot'=>$slot, 'level'=>$level+1, 'cost'=>$cost, 'core'=>!empty($goal['core'])];
         }
         return array_values($plan);
     }
