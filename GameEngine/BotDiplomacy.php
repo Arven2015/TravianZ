@@ -87,13 +87,14 @@ final class BotDiplomacy
                 return "加入联盟 {$ally['tag']}：".self::reason($c);
             }
         }
-        if (!$contacts || (!$aid && ($embassy<3 || !in_array($actor['role'],['defender','trader'],true)))) return null;
+        if (!$contacts || (!$aid && $embassy<3)) return null;
         if ($aid) {
             $ally=$sql->execute_query("SELECT leader,`max` FROM {$p}alidata WHERE id=? FOR UPDATE",[$aid])->fetch_assoc();
             if (!$ally || $ally['leader']!=$uid || $db->countAllianceMembers($aid,false)+count($db->getAliInvitations($aid)) >= $ally['max']) return null;
         }
+        $threshold = !$aid && !in_array($actor['role'],['defender','trader'],true) ? 8 : 4;
         foreach ($contacts as $peer=>$c) {
-            if ($c['score']<4 || $c['attack']) continue;
+            if ($c['score']<$threshold || $c['attack']) continue;
             $candidate=$sql->execute_query("SELECT u.username FROM {$p}users u JOIN {$p}bot_players b ON b.uid=u.id WHERE u.id=? AND u.access=? AND u.alliance=0 AND b.active=1",[$peer,USER])->fetch_row();
             if (!$candidate) continue;
             if (!$aid) {

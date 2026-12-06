@@ -50,6 +50,7 @@ foreach ([201=>1,202=>10,203=>32,204=>16,205=>15] as $wid=>$opening) {
         stock($wid,750,750,750,750);
         $msg=runTurn($wid);
         $job=one("SELECT id,field,type,level FROM eco_bdata WHERE wid=$wid");
+        if (!$job && str_contains($msg,'训练')) continue;
         check((bool)$job,"Missing building: $msg");
         $gid=(int)$job['type']; $built[]=$gid;
         $database->finishBuildingLevel($wid,$job['field'],$job['level'],$gid);
@@ -72,6 +73,7 @@ foreach (range(201,205) as $wid) {
         stock($wid,750,750,750,750);
         $msg=runTurn($wid);
         $job=one("SELECT id,field,type,level FROM eco_bdata WHERE wid=$wid");
+        if (!$job && (str_contains($msg,'训练') || str_contains($msg,'挂单'))) continue;
         check((bool)$job,"Stalled before the shared level-two floor: $msg");
         $database->finishBuildingLevel($wid,$job['field'],$job['level'],$job['type']);
         $database->deleteBuildings($wid,[$job['id']]);
@@ -86,6 +88,8 @@ runTurn(208);
 check((int)one('SELECT type FROM eco_bdata WHERE wid=208')['type']===11,'Did not skip unaffordable warehouse');
 check((int)one('SELECT wood+clay+iron+crop remaining FROM eco_vdata WHERE wref=208')['remaining']===0,'Incorrect construction cost');
 
+// Separate the order-book fixture from the naturally posted opening offers above.
+$db->query('DELETE FROM eco_market');
 foreach ([209,210,211] as $wid) {
     $db->query("UPDATE eco_fdata SET f19t=17,f19=2,f20t=10,f20=1,f21t=11,f21=1,f26=3 WHERE vref=$wid");
     $database->addBuilding($wid,26,15,0,time()+86400,0,4);
@@ -169,16 +173,19 @@ function matureVillage(int $wid, array $city, bool $capital=true): void {
     stock($wid,2200000,2200000,2200000,2200000);
 }
 function nextJob(int $wid): array {
+    global $db;
+    // These late-game scenarios exercise the dedicated construction turn.
+    $db->query("UPDATE eco_bot_turns SET turn_phase=1 WHERE wid=$wid ORDER BY id DESC LIMIT 1");
     runTurn($wid);
     return one("SELECT id,field,type,level FROM eco_bdata WHERE wid=$wid ORDER BY id LIMIT 1");
 }
 $common=[15=>20,16=>20,10=>20,11=>20,17=>20,18=>20];
-$farm=$common+[8=>5,9=>5,5=>5,6=>5,7=>5,37=>20,23=>10];
+$farm=$common+[19=>20,25=>20,8=>5,9=>5,5=>5,6=>5,7=>5,37=>20,23=>10];
 // A legal 1x-storage capital: seven great warehouses and four great
 // granaries, in addition to the two ordinary stores. Use actual table
 // capacities rather than assigning an unreachable balance to a small town.
 require_once 'GameEngine/Data/buidata.php';
-$capitalLayout=$common+[8=>5,9=>5,5=>5,6=>5];
+$capitalLayout=$common+[19=>20,8=>5,9=>5,5=>5];
 matureVillage(201,$capitalLayout);
 $db->query("INSERT INTO eco_artefacts(vref,owner,type,size,active,del) VALUES(201,101,6,1,1,0)");
 $empty=19+count($capitalLayout)-1; // The rally point uses its dedicated slot.
@@ -220,9 +227,9 @@ echo "Tribal building excluded for Teutons and unlocked for Egyptians\n";
 
 // Five distinct mature cities, each with a previously uncovered or capped target.
 foreach ([
-    201=>[$farm,5,4], 202=>[$common+[28=>3,19=>20,22=>20,12=>20,20=>20,27=>20],28,3],
+    201=>[$farm,5,4], 202=>[$common+[25=>20,28=>3,19=>20,22=>20,12=>20,20=>20,27=>20],28,3],
     203=>[$common+[32=>20,19=>20,13=>8,22=>20,23=>10,46=>20,37=>20,26=>20,34=>20],13,8],
-    204=>[$common+[19=>20,22=>20,12=>20,20=>20,21=>20,37=>20,35=>10],14,0],
+    204=>[$common+[25=>20,19=>20,22=>20,12=>20,20=>20,21=>20,37=>20,35=>10],14,0],
     205=>[$common+[25=>20,24=>1,22=>20,19=>20,37=>20,27=>20],24,1],
 ] as $wid=>[$city,$gid,$level]) {
     if ($level) $city[$gid]=$level;
@@ -251,3 +258,38 @@ $db->query("INSERT INTO eco_artefacts(vref,owner,type,size,active,del) VALUES(20
 $great=nextJob(201);
 check($great && (int)$great['type']===38,'Storage artefact did not unlock great warehouse');
 echo "Capacity bottleneck: extra warehouse, upgrade of same plot, and artefact-gated great warehouse verified\n";
+
+// A funded merchant can take a player offer even when construction is possible.
+// Military and civilian villages both have training turns and retain build turns.
+foreach ([201=>'farmer',203=>'defender',204=>'raider'] as $wid=>$role) {
+    matureVillage($wid,$common+[19=>2,32=>1]);
+    $db->query("UPDATE eco_units SET u11=0,u15=0,u20=0 WHERE vref=$wid");
+    $db->query("DELETE FROM eco_training WHERE vref=$wid");
+    $db->query("UPDATE eco_bot_turns SET turn_phase=2 WHERE wid=$wid ORDER BY id DESC LIMIT 1");
+    $msg=runTurn($wid);
+    check(str_contains($msg,'训练') && one("SELECT amt FROM eco_training WHERE vref=$wid")['amt']>0,"$role did not recruit: $msg");
+    $db->query("UPDATE eco_bot_turns SET turn_phase=1 WHERE wid=$wid ORDER BY id DESC LIMIT 1");
+    check(nextJob($wid)!==[],"$role did not retain construction");
+}
+$db->query('DELETE FROM eco_market');
+matureVillage(202,[15=>3,10=>1,11=>1,17=>3]);
+stock(202,10000,100,9000,10000);
+$liveOffer=$database->addMarket(206,2,100,1,100,0,0,1,0);
+$msg=runTurn(202);
+check(str_contains($msg,'接受市场挂单') && !one("SELECT id FROM eco_market WHERE id=$liveOffer"),'Merchant did not seize a useful player order');
+echo "Role rotation: civilian and military training, construction, and merchant matching verified\n";
+
+// Defenders can act on an existing alliance relationship before development.
+$db->query("UPDATE eco_users SET alliance=0 WHERE id IN (102,103)");
+$db->query("UPDATE eco_fdata SET f37t=18,f37=3 WHERE vref=203");
+$db->query("UPDATE eco_fdata SET f37t=18,f37=1 WHERE vref=202");
+foreach ([[102,103],[103,102]] as [$from,$to]) {
+    for ($i=0;$i<2;$i++) $db->execute_query(
+        "INSERT INTO eco_ndata(uid,ntype,data,time) VALUES(?,10,?,UNIX_TIMESTAMP())",
+        [$to,"$from,1,100,0,0,0"]);
+}
+check(str_contains(runTurn(203),'建立联盟'),'Defender did not found an alliance with an eligible partner');
+check(str_contains(runTurn(202),'加入联盟'),'Trader did not join its trusted defender');
+$allies=one('SELECT COUNT(DISTINCT alliance) n,MIN(alliance) aid FROM eco_users WHERE id IN (102,103)');
+check((int)$allies['n']===1 && (int)$allies['aid']>0,'Alliance membership was not persisted');
+echo "Defender founded alliance, trader accepted trusted invitation\n";

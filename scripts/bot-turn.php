@@ -41,8 +41,9 @@ try {
         FROM {$p}vdata v JOIN {$p}bot_players b ON b.uid=v.owner JOIN {$p}users u ON u.id=b.uid
         WHERE v.wref=? AND b.active=1 AND u.access=? FOR UPDATE",[$wid,USER])->fetch_assoc();
     if (!$actor) { $db->rollback(); exit; }
-    $last=$db->execute_query("SELECT next_turn FROM {$p}bot_turns WHERE wid=? AND uid=? ORDER BY id DESC LIMIT 1",[$wid,$actor['id']])->fetch_row();
+    $last=$db->execute_query("SELECT next_turn,turn_phase FROM {$p}bot_turns WHERE wid=? AND uid=? ORDER BY id DESC LIMIT 1",[$wid,$actor['id']])->fetch_row();
     if ($last && $last[0]>time()) { $db->rollback(); exit; }
+    $phase = $last && $last[1]!==null ? ((int)$last[1]+1)%3 : $wid%3;
     // Don't initiate new business while this account is waiting to retire.
     $target=BotPopulation::targets($settings)[$actor['role']];
     $rank=$db->execute_query("SELECT COUNT(*) FROM {$p}bot_players WHERE active=1 AND role=? AND uid<=?",[$actor['role'],$actor['id']])->fetch_row()[0];
@@ -57,10 +58,10 @@ try {
         $village=new Village();
         $village->tick();
         $building=new Building();
-        $result=(new BotTasks($database,$village,$building,$actor,(int)$settings['raid_mask']))->decide($actor['role']);
+        $result=(new BotTasks($database,$village,$building,$actor,(int)$settings['raid_mask']))->decide($actor['role'],$phase);
     }
-    $db->execute_query("INSERT INTO {$p}bot_turns (uid,wid,decided,next_turn,decision) VALUES (?,?,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()+?,?)",
-        [$actor['id'],$wid,random_int((int)$settings['turn_min'],(int)$settings['turn_max']),$result]);
+    $db->execute_query("INSERT INTO {$p}bot_turns (uid,wid,decided,next_turn,decision,turn_phase) VALUES (?,?,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()+?,?,?)",
+        [$actor['id'],$wid,random_int((int)$settings['turn_min'],(int)$settings['turn_max']),$result,$phase]);
     $db->commit();
     echo "$wid $result\n";
 } catch(Throwable $error) {

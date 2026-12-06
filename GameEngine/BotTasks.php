@@ -64,7 +64,9 @@ final class BotTasks
         foreach ($fields as $gid) $starter[] = [$gid, 1];
         $earlySpecialty = [];
         foreach ($specialty as [$gid,$target]) $earlySpecialty[] = [$gid,min($target,3)];
-        $core = array_merge($opening, $starter, $earlySpecialty, $foundation);
+        // All developed villages can trade, join an alliance and maintain a garrison.
+        $community = $stage>=2 ? [[18,$role==='defender' && !$this->user['alliance'] ? 3 : 1],[17,1],[16,1],[15,3],[19,1]] : [];
+        $core = array_merge($opening, $starter, $community, $earlySpecialty, $foundation);
         foreach ($core as $i=>$goal) $core[$i]['core'] = true;
         $goals = array_merge($core, $specialty, $this->advancedGoals($role, $stage, $wall, $residence));
         if ($stage>=3) $goals=array_merge($goals,$this->lateGoals($role,$fields,$wall,$residence));
@@ -101,8 +103,9 @@ final class BotTasks
             'raider' => $this->v->unitarray['u'.self::CAVALRY[(int)$this->user['tribe']]]>=10 ? [16,14] : [22,20],
             'settler' => $this->v->unitarray['u'.((int)$this->user['tribe']*10)]>=3 ? [24,15] : [$residence,10,11],
         };
-        $city = array_unique(array_merge($focus,$city,[15,10,11,17,18]));
+        $city = array_unique(array_merge($focus,$city,[15,10,11,17,18,16,19]));
         $goals = [];
+        if ($role!=='settler' && $this->v->capital && !$this->b->getTypeLevel(26)) $goals[]=[$residence,10];
         foreach ([5,10,15,20] as $tier) {
             foreach ($fields as $gid) $goals[] = [$gid, min($tier, $this->b->levelLimit($gid)), true];
             foreach ($city as $gid) $goals[] = [$gid, min($tier, $this->b->levelLimit($gid))];
@@ -262,29 +265,31 @@ final class BotTasks
         }
     }
 
-    private function tradeForPlan(array $reserve, bool $avoidEnemies): ?string
+    private function tradeForPlan(array $reserve, bool $avoidEnemies, bool $takeOnly=false, array $replenish=[]): ?string
     {
         global $market;
         $v = $this->v;
         if (!$this->b->getTypeLevel(17)) return null;
         $market->procMarket([]); // Real merchant capacity, standing offers and confirmed deliveries.
-        $need = $surplus = $room = [];
+        $need = $urgent = $surplus = $room = [];
         foreach (self::RES as $index=>$r) {
             $id = $index+1;
             $stock = (int)$v->{'a'.$r};
             $incoming = array_sum(array_column($market->recieving, $r));
             $need[$id] = max(0, $reserve[$r]-$stock-$incoming);
+            // Merchants may refill inputs just consumed by an actual project.
+            // This extra demand is only used to match existing offers at par or better.
+            $urgent[$id]=$need[$id];
+            if ($reserve[$r]>0) $need[$id]=max($need[$id],($replenish[$r]??0)-$incoming);
             $surplus[$id] = max(0, $stock-$reserve[$r]);
             $room[$id] = max(0, ($r==='crop' ? $v->maxcrop : $v->maxstore)-$stock-$incoming);
         }
-        $standing = [];
+        $standing = $obsolete = [];
         foreach ($market->onmarket as $order) {
             $want = (int)$order['wtype'];
             $give = (int)$order['gtype'];
             if (!$need[$want] || $need[$give] || $order['wamt']>$room[$want]) {
-                if ($this->withdrawOffer($order)) {
-                    return '供需已变，撤回旧挂单并取回'.self::RES_LABEL[self::RES[$give-1]];
-                }
+                $obsolete[]=$order;
             } else {
                 $standing[$want][] = $order;
             }
@@ -295,7 +300,7 @@ final class BotTasks
         $p = TB_PREFIX;
         foreach ($need as $want=>$shortage) {
             if (!$shortage) break;
-            $replace = $standing[$want] ?? [];
+            $replace = array_merge($standing[$want] ?? [], $obsolete);
             if (!$replace && $market->merchantAvail()<1) continue;
             foreach (array_keys($surplus) as $give) {
                 if ($give===$want) continue;
@@ -311,9 +316,9 @@ final class BotTasks
                 $offers = $this->db->dblink->execute_query("SELECT m.id,s.owner FROM {$p}market m JOIN {$p}vdata s ON s.wref=m.vref
                     WHERE m.accept=0 AND s.owner<>? AND (m.alliance=0 OR m.alliance=?)
                     AND m.gtype=? AND m.wtype=? AND m.gamt BETWEEN 1 AND ?
-                    AND m.wamt BETWEEN 1 AND ? AND m.wamt<=2*LEAST(m.gamt,?)
+                    AND m.wamt BETWEEN 1 AND ? AND m.wamt<=?*LEAST(m.gamt,?)
                     ORDER BY m.wamt/LEAST(m.gamt,?), LEAST(m.gamt,?) DESC,m.id",
-                    [$this->user['id'],$this->user['alliance'],$want,$give,$room[$want],$budget,$shortage,$shortage,$shortage]);
+                    [$this->user['id'],$this->user['alliance'],$want,$give,$room[$want],$budget,$urgent[$want]>0 ? 2 : 1,$shortage,$shortage,$shortage]);
                 foreach ($offers as $offer) {
                     if ($avoidEnemies && isset($this->grudges[$offer['owner']])) continue;
                     if ($this->acceptOffer((int)$offer['id'], $replace, $give)) {
@@ -323,6 +328,12 @@ final class BotTasks
             }
         }
 
+        if ($takeOnly) return null;
+        foreach ($obsolete as $order) {
+            if ($this->withdrawOffer($order)) {
+                return '供需已变，撤回旧挂单并取回'.self::RES_LABEL[self::RES[(int)$order['gtype']-1]];
+            }
+        }
         if ($market->merchantAvail()<1 || !max($surplus)) return null;
         // A standing request is not a delivery. Keep searching player offers
         // on future turns, but do not advertise the same shortage repeatedly.
@@ -464,7 +475,7 @@ final class BotTasks
         return $population>=45 ? 3 : ($population>=12 ? 2 : 1);
     }
 
-    public function decide(string $role): string
+    public function decide(string $role,int $phase=0): string
     {
         $stage=self::stage((int)$this->v->pop);
         $label=[1=>'起步',2=>'专业化',3=>'成熟'][$stage];
@@ -478,7 +489,7 @@ final class BotTasks
         if ($this->v->capital && $stage>=2) {
             $result=BotDiplomacy::act($this->db,$this->user,(int)$this->b->getTypeLevel(18));
         }
-        $result??=$this->villageDecision($role,$stage);
+        $result??=$this->villageDecision($role,$stage,$phase);
         if ($memory) {
             $peer=array_key_first($memory);
             $name=$this->db->getUserField($peer,'username',0) ?: "#$peer";
@@ -531,14 +542,43 @@ final class BotTasks
         return '学院开始研究本族骑兵';
     }
 
-    private function villageDecision(string $role,int $stage): string
+    private function refreshStock(): void
+    {
+        $stock=$this->db->getVillage($this->v->wid,0,false);
+        foreach (self::RES as $r) $this->v->{'a'.$r}=$stock[$r];
+    }
+
+    private function buildAndRestock(array $job, array $plan, array $operation, string $role): string
+    {
+        $result=$this->queueBuilding($job);
+        if ($role!=='trader' || !$this->b->getTypeLevel(17)) return $result;
+        $this->refreshStock();
+        $remaining=array_values(array_filter($plan,fn($other)=>$other['slot']!==$job['slot']));
+        $deal=$this->tradeForPlan($this->reserve($remaining,$operation),true,true,$job['cost']);
+        return $deal ? $result.'；'.$deal : $result;
+    }
+
+    private function affordableJob(array $plan,array $keep): ?array
+    {
+        foreach ($plan as $job) {
+            if ($this->b->canBuild($job['slot'],$job['gid'])!==8) continue;
+            foreach (self::RES as $r) {
+                if ($this->v->{'a'.$r}-$job['cost'][$r]<($keep[$r]??0)) continue 2;
+            }
+            return $job;
+        }
+        return null;
+    }
+
+    private function villageDecision(string $role,int $stage,int $phase): string
     {
         $v = $this->v;
         $tribe = (int)$this->user['tribe'];
         $wall = [1=>31,2=>32,3=>33,6=>43,7=>42,8=>47,9=>50][$tribe];
         $residence = $tribe===6 ? 44 : 25;
-        $unit = $role==='settler' ? $tribe*10 : ($tribe-1)*10+1;
-        $goal = match ($role) { 'settler'=>3, 'raider'=>24, 'defender'=>16, default=>0 };
+        $infantry = ($tribe-1)*10+1;
+        $unit = $role==='settler' ? $tribe*10 : $infantry;
+        $goal = match ($role) { 'settler'=>3, 'raider'=>24, 'defender'=>16, default=>2*$stage };
         $ready = $role==='settler' ? $this->b->getTypeLevel($residence)>=10 : $this->b->getTypeLevel(19)>=1;
         $recruit = $ready && $goal && $v->unitarray["u$unit"]<$goal ? $GLOBALS["u$unit"] : [];
         $goals = $this->priorities($role,$stage,$wall,$residence);
@@ -551,7 +591,7 @@ final class BotTasks
         }
         $plan = $this->buildingPlan($goals);
         $operation = $recruit;
-        if ($role==='settler' && $v->unitarray["u$unit"]>=3) {
+        if ($v->unitarray['u'.($tribe*10)]>=3) {
             $operation = array_fill_keys(self::RES, 750); // Outbound settlers carry all four resources.
         }
         if ($role==='raider' && $stage>=3 && $this->b->getTypeLevel(20)>0) {
@@ -563,24 +603,44 @@ final class BotTasks
                 $operation = $GLOBALS['u'.$cavalry];
             }
         }
+        $military = in_array($role,['defender','raider'],true);
+        // Reserve one affordable batch while rebuilding a military garrison.
+        $batch = $military && $recruit && $v->getProd('crop')>=2
+            ? min(3,$goal-(int)$v->unitarray["u$unit"]) : 0;
+        foreach (self::RES as $r) $operation[$r]=max($operation[$r]??0,$batch*($recruit[$r]??0));
         $reserve = $this->reserve($plan,$operation);
-        $build = null;
-        foreach ($plan as $job) {
-            if ($this->b->canBuild($job['slot'],$job['gid'])===8) {
-                $build = $job;
-                break;
-            }
+
+        if ($role==='trader' && ($deal=$this->tradeForPlan($reserve,true,true))) {
+            // A merchant should take a good order even on its construction turn.
+            // Its payment is reserved independently of the real build queue.
+            if ($phase!==2) return $deal;
+            $this->refreshStock();
+            $job=$this->affordableJob($plan,[]);
+            return $job ? $deal.'；'.$this->queueBuilding($job) : $deal;
         }
-        // Core development precedes discretionary missions and trade. The
-        // first eligible project may be several entries down the list.
-        if ($build && $build['core']) {
-            return $this->queueBuilding($build);
+        // Reinforcements to allies in danger take precedence over routine activity.
+        if ($this->user['alliance'] && $this->b->getTypeLevel(16)>0 &&
+            ($result=$this->march('defender',$infantry))) return $result;
+        $job=$this->affordableJob($plan,$batch ? $operation : []);
+        if ($phase!==2 || !$job) {
+            if ($role==='raider' && $this->b->getTypeLevel(16)>0 && ($result=$this->march('raider',$infantry))) return $result;
+            $settlers=$tribe*10;
+            if ($this->b->getTypeLevel(16)>0 && $v->unitarray["u$settlers"]>=3 && ($result=$this->march('settler',$settlers))) return $result;
+            if ($role==='raider' && $stage>=3 && $this->b->getTypeLevel(20)>0 && ($result=$this->cavalry())) return $result;
+            if ($recruit && $v->getProd('crop')>=2 &&
+                ($result=$this->train($unit,$goal,$military?'补足作战与守备兵力':'准备本族部队'))) return $result;
+            if ($role==='settler' && $this->b->getTypeLevel(19)>0 && $v->getProd('crop')>=2 &&
+                ($result=$this->train($infantry,2*$stage,'保护移民基地'))) return $result;
+            if ($result=$this->tradeForPlan($reserve,$role==='trader')) return $result;
         }
-        if ($goal && $this->b->getTypeLevel(16)>0 && ($result=$this->march($role,$unit))) return $result;
-        if ($result=$this->tradeForPlan($reserve,$role==='trader')) return $result;
-        if ($role==='raider' && $stage>=3 && $this->b->getTypeLevel(20)>0 && ($result=$this->cavalry())) return $result;
-        if ($recruit && $v->getProd('crop')>=2 && ($result=$this->train($unit,$goal,'准备本族部队'))) return $result;
-        if ($build) return $this->queueBuilding($build);
+        // Once a non-expansionist capital has its own guard, it too can
+        // develop one colony through a legal residence, palace or command center.
+        if ($phase===1 && $role!=='settler' && $v->capital && $stage>=3 && $v->unitarray["u$infantry"]>=$goal
+            && $this->b->getTypeLevel(16)>0 && ($this->b->getTypeLevel($residence)>=10 || $this->b->getTypeLevel(26)>=10)
+            && count($this->db->getProfileVillages($this->user['id']))===1 && $v->getProd('crop')>=2
+            && ($result=$this->train($tribe*10,3,'准备建立分村'))) return $result;
+        if ($job) return $this->buildAndRestock($job,$plan,$operation,$role);
+
         if ($this->b->buildArray) return '等待建设队列；本轮没有可执行的建设或交易';
         if (!$plan) return '已完成当前阶段建设目标';
         $next = $plan[0];
