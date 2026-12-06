@@ -302,6 +302,14 @@ final class BotTasks
             if (!$shortage) break;
             $replace = array_merge($standing[$want] ?? [], $obsolete);
             if (!$replace && $market->merchantAvail()<1) continue;
+            // Cancelling a stale sale may itself return the resource we seek.
+            // Count that refund before deciding to purchase more of it.
+            $refunded=0;
+            foreach ($replace as $order) {
+                if ((int)$order['gtype']===$want) $refunded+=(int)$order['gamt'];
+            }
+            $shortage-=$refunded;
+            if ($shortage<=0) continue;
             foreach (array_keys($surplus) as $give) {
                 if ($give===$want) continue;
                 $r = self::RES[$give-1];
@@ -318,7 +326,7 @@ final class BotTasks
                     AND m.gtype=? AND m.wtype=? AND m.gamt BETWEEN 1 AND ?
                     AND m.wamt BETWEEN 1 AND ? AND m.wamt<=?*LEAST(m.gamt,?)
                     ORDER BY m.wamt/LEAST(m.gamt,?), LEAST(m.gamt,?) DESC,m.id",
-                    [$this->user['id'],$this->user['alliance'],$want,$give,$room[$want],$budget,$urgent[$want]>0 ? 2 : 1,$shortage,$shortage,$shortage]);
+                    [$this->user['id'],$this->user['alliance'],$want,$give,$room[$want]-$refunded,$budget,$urgent[$want]>$refunded ? 2 : 1,$shortage,$shortage,$shortage]);
                 foreach ($offers as $offer) {
                     if ($avoidEnemies && isset($this->grudges[$offer['owner']])) continue;
                     if ($this->acceptOffer((int)$offer['id'], $replace, $give)) {
@@ -545,7 +553,7 @@ final class BotTasks
     private function refreshStock(): void
     {
         $stock=$this->db->getVillage($this->v->wid,0,false);
-        foreach (self::RES as $r) $this->v->{'a'.$r}=$stock[$r];
+        foreach (self::RES as $r) $this->v->{'a'.$r}=min($stock[$r],$r==='crop'?$this->v->maxcrop:$this->v->maxstore);
     }
 
     /** A long turn interval can refill the warehouse before the next visit.

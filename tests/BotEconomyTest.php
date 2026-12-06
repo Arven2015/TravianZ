@@ -295,6 +295,17 @@ check(str_contains($msg,'训练') && str_contains($msg,'接受市场挂单'),"Mi
 check(!one("SELECT id FROM eco_market WHERE id=$sale") && one('SELECT amt FROM eco_training WHERE vref=203')['amt']>0,'Training and trade not both persisted');
 check(one('SELECT COUNT(*) n FROM eco_movement WHERE sort_type=0 AND ((`from`=203 AND `to`=206) OR (`from`=206 AND `to`=203))')['n']>=2,'Missing reciprocal deliveries');
 echo "Defender recruited and bought real replacement supplies in the same turn\n";
+// If withdrawing an obsolete grain sale already covers that same shortage,
+// do not also buy grain from the remaining seller.
+$db->query('DELETE FROM eco_market');
+$db->query('DELETE FROM eco_movement WHERE `to`=203 AND sort_type=0');
+$database->addBuilding(203,26,15,0,time()+86400,0,4);
+$db->query('UPDATE eco_units SET u11=20 WHERE vref=203');
+stock(203,1200,1200,1200,0);
+$own=$database->addMarket(203,4,1200,1,1200,0,0,1,0);
+$other=$database->addMarket(206,4,90,1,90,0,0,1,0);
+$msg=runTurn(203);
+check(str_contains($msg,'撤回旧挂单') && one("SELECT id FROM eco_market WHERE id=$other"),"Bought grain already in escrow: $msg");
 
 // Defenders can act on an existing alliance relationship before development.
 $db->query("UPDATE eco_users SET alliance=0 WHERE id IN (102,103)");
