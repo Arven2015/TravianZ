@@ -38,7 +38,7 @@ final class BotTasks
     {
         $opening = match ($role) {
             'farmer' => $this->grudges ? [[23, 3], [$wall, 2]] : [[1, 1], [2, 1], [3, 1], [4, 1]],
-            'trader' => [[10, 1], [11, 1], [15, 3], [17, 1]],
+            'trader' => [[10, 1]],
             'defender' => [[$wall, 1], [4, 1], [11, 1], [16, 1]],
             'raider' => [[16, 1], [1, 1], [15, 3], [19, 1]],
             'settler' => [[15, 2], [2, 1], [10, 1], [11, 1]],
@@ -61,13 +61,16 @@ final class BotTasks
         };
         // Build a short role-specific opening, but do not postpone
         // the shared floor behind a whole sequence of high-level upgrades.
-        $starter = [[15, 1], [10, 1], [11, 1]];
+        // An eligible village can open its market immediately. Otherwise keep
+        // one role-specific opening milestone, then work on the prerequisites.
+        $starter = [[17, 1], array_shift($opening), [10, 1], [11, 1], [15, 3]];
+        $starter = array_merge($starter, $opening);
         foreach ($fields as $gid) $starter[] = [$gid, 1];
         $earlySpecialty = [];
         foreach ($specialty as [$gid,$target]) $earlySpecialty[] = [$gid,min($target,3)];
         // All developed villages can trade, join an alliance and maintain a garrison.
         $community = $stage>=2 ? [[18,$this->user['alliance'] ? 1 : 3],[17,1],[16,1],[15,3],[19,1]] : [];
-        $core = array_merge($opening, $starter, $community, $earlySpecialty, $foundation);
+        $core = array_merge($starter, $community, $earlySpecialty, $foundation);
         foreach ($core as $i=>$goal) $core[$i]['core'] = true;
         $goals = array_merge($core, $specialty, $this->advancedGoals($role, $stage, $wall, $residence));
         if ($stage>=3) $goals=array_merge($goals,$this->lateGoals($role,$fields,$wall,$residence));

@@ -55,9 +55,11 @@ foreach ([201=>1,202=>10,203=>32,204=>16,205=>15] as $wid=>$opening) {
         $gid=(int)$job['type']; $built[]=$gid;
         $database->finishBuildingLevel($wid,$job['field'],$job['level'],$gid);
         $database->deleteBuildings($wid,[$job['id']]);
-        if (!array_diff([1,2,3,4,10,11],$built)) break;
+        if (!array_diff([1,2,3,4,10,11,17],$built)) break;
     }
-    check($built[0]===$opening && !array_diff([1,2,3,4,10,11],$built), "Role/foundation mismatch: $wid");
+    $marketTurn=array_search(17,$built,true);
+    check($marketTurn!==false && $marketTurn<=5,"Late starting market: $wid");
+    check($built[0]===$opening && !array_diff([1,2,3,4,10,11,17],$built), "Role/foundation mismatch: $wid");
     echo $roles[$wid-201].' '.implode(',',$built)."\n";
 }
 // At the next population milestone, every resource plot and both stores
