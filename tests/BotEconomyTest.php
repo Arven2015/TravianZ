@@ -321,3 +321,24 @@ check(str_contains(runTurn(202),'加入联盟'),'Trader did not join its trusted
 $allies=one('SELECT COUNT(DISTINCT alliance) n,MIN(alliance) aid FROM eco_users WHERE id IN (102,103)');
 check((int)$allies['n']===1 && (int)$allies['aid']>0,'Alliance membership was not persisted');
 echo "Defender founded alliance, trader accepted trusted invitation\n";
+
+
+foreach ([201,204,205,208] as $wid) {
+    $uid=$wid-100;
+    matureVillage($wid,$common);
+    $db->execute_query("UPDATE eco_users SET alliance=0 WHERE id=?",[$uid]);
+    for ($i=0;$i<2;$i++) $db->execute_query("INSERT INTO eco_ndata(uid,ntype,data,time) VALUES(?,10,?,UNIX_TIMESTAMP())",[$uid,"109,209,100,0,0,0"]);
+    check(str_contains(runTurn($wid),'建立联盟'),"Shared founding rule failed for $wid");
+}
+// 203 and 202 joined the same real fixture alliance above.
+$db->query('UPDATE eco_units SET u11=14 WHERE vref=203');
+$ref=$database->addAttack(206,1,0,0,0,0,0,0,0,0,0,0,4,0,0,0);
+$database->addMovement(3,206,202,$ref,time(),time()+3600);
+$ref=$database->addAttack(206,1,0,0,0,0,0,0,0,0,0,0,4,0,0,0);
+$database->addMovement(3,206,203,$ref,time(),time()+3600);
+runTurn(203);
+check((int)one('SELECT u11 FROM eco_units WHERE vref=203')['u11']===14,'Defender sent away troops under attack');
+$db->query('UPDATE eco_movement SET proc=1 WHERE `to`=203 AND sort_type=3');
+$msg=runTurn(203);
+check(str_contains($msg,'增援') && (int)one('SELECT u11 FROM eco_units WHERE vref=203')['u11']===8,"Failed to reinforce and leave eight guards: $msg");
+echo "Equal alliance eligibility across roles; defender held under attack and reinforced with six of fourteen\n";

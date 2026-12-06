@@ -405,7 +405,7 @@ tz_def('NPC_ADMIN_NO_EVENTS', '尚无建盟、邀请、入盟或拒绝邀请的�
 tz_def('NPC_ADMIN_REASON', '决定及依据');
 tz_def('NPC_ADMIN_FARMER', '种田派');
 tz_def('NPC_ADMIN_TRADER', '商人派');
-tz_def('NPC_ADMIN_DEFENDER', '守盟派');
+tz_def('NPC_ADMIN_DEFENDER', '防御派');
 tz_def('NPC_ADMIN_RAIDER', '掠夺派');
 tz_def('NPC_ADMIN_SETTLER', '扩张派');
 tz_def('NPC_ADMIN_HUMAN_VILLAGE', '真人村庄');

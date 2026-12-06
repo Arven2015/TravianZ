@@ -10,7 +10,7 @@ final class BotPopulation
     public const RAID_TARGETS = [self::HUMAN_VILLAGE=>'真人村庄', self::BOT_VILLAGE=>'假人村庄',
         self::FREE_OASIS=>'无主绿洲', self::OWNED_OASIS=>'已占领绿洲'];
 
-    public const ROLES = ['farmer'=>'种田派', 'trader'=>'商人派', 'defender'=>'守盟派', 'raider'=>'掠夺派', 'settler'=>'扩张派'];
+    public const ROLES = ['farmer'=>'种田派', 'trader'=>'商人派', 'defender'=>'防御派', 'raider'=>'掠夺派', 'settler'=>'扩张派'];
 
     public static function targets(array $settings): array
     {

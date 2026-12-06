@@ -43,6 +43,7 @@ final class BotTasks
             'raider' => [[16, 1], [1, 1], [15, 3], [19, 1]],
             'settler' => [[15, 2], [2, 1], [10, 1], [11, 1]],
         };
+        if ($role==='defender' && $stage>=2) $opening=array_merge($opening,[[$wall,2],[19,1]]);
         $fields = [1, 2, 3, 4];
         usort($fields, fn($a, $b) => $this->v->getProd(self::RES[$a-1]) <=> $this->v->getProd(self::RES[$b-1]));
         $foundation = [];
@@ -65,7 +66,7 @@ final class BotTasks
         $earlySpecialty = [];
         foreach ($specialty as [$gid,$target]) $earlySpecialty[] = [$gid,min($target,3)];
         // All developed villages can trade, join an alliance and maintain a garrison.
-        $community = $stage>=2 ? [[18,$role==='defender' && !$this->user['alliance'] ? 3 : 1],[17,1],[16,1],[15,3],[19,1]] : [];
+        $community = $stage>=2 ? [[18,$this->user['alliance'] ? 1 : 3],[17,1],[16,1],[15,3],[19,1]] : [];
         $core = array_merge($opening, $starter, $community, $earlySpecialty, $foundation);
         foreach ($core as $i=>$goal) $core[$i]['core'] = true;
         $goals = array_merge($core, $specialty, $this->advancedGoals($role, $stage, $wall, $residence));
@@ -452,6 +453,12 @@ final class BotTasks
         if ($role==='raider' && $v->unitarray["u$cavalry"]>=10) $unit=$cavalry;
         $slot=(($unit-1)%10)+1;
         $qty=intdiv((int)$v->unitarray["u$unit"],$role==='defender' && $this->grudges ? 4 : 2);
+        if ($role==='defender' && $this->user['role']==='defender') {
+            // Keep a standing guard; under an incoming attack, hold the entire garrison.
+            $qty=min($qty,(int)$v->unitarray["u$unit"]-8);
+            if ($qty>=5 && $sql->execute_query("SELECT 1 FROM {$p}movement m JOIN {$p}attacks a ON a.id=m.ref
+                WHERE m.`to`=? AND m.proc=0 AND m.sort_type=3 AND a.attack_type IN (3,4) LIMIT 1",[$wid])->num_rows) return null;
+        }
         if ($qty<5) return null;
         if ($role==='raider') {
             $tile=$this->raidTarget($near,$distance);
@@ -488,7 +495,7 @@ final class BotTasks
         $stage=self::stage((int)$this->v->pop);
         $label=[1=>'起步',2=>'专业化',3=>'成熟'][$stage];
         $longTerm=match($role){
-            'farmer'=>'磨坊与烘焙坊','trader'=>'高级市场与商栈','defender'=>'城防与军械库',
+            'farmer'=>'磨坊与烘焙坊','trader'=>'高级市场与商栈','defender'=>'城防、驻军与增援',
             'raider'=>'马厩、工坊与骑兵','settler'=>'多村扩张与市政厅'
         };
         $memory=BotDiplomacy::attackMemory($this->db->dblink,(int)$this->user['id']);
@@ -513,7 +520,7 @@ final class BotTasks
     private function advancedGoals(string $role,int $stage,int $wall,int $residence): array
     {
         if ($stage<2) return [];
-        $goals=[[18,in_array($role,['trader','defender'],true)?3:1],[15,3],[10,1],[11,1],[17,1]];
+        $goals=[[18,$this->user['alliance'] ? 1 : 3],[15,3],[10,1],[11,1],[17,1]];
         $goals=array_merge($goals,match($role){
             'farmer'=>[[4,5],[8,1],[10,4],[11,4]],
             'trader'=>[[17,5],[10,5],[11,4]],
