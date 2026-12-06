@@ -279,6 +279,23 @@ $msg=runTurn(202);
 check(str_contains($msg,'接受市场挂单') && !one("SELECT id FROM eco_market WHERE id=$liveOffer"),'Merchant did not seize a useful player order');
 echo "Role rotation: civilian and military training, construction, and merchant matching verified\n";
 
+// With a four-hour interval grain may refill between turns. A funded defender
+// can spend grain on actual troops, then buy that newly consumed amount from
+// an existing seller in the same turn. Check escrow and real merchant trips.
+matureVillage(203,[15=>3,10=>1,11=>1,17=>2,16=>1,19=>1,32=>1]);
+$db->query('DELETE FROM eco_market');
+$db->query('DELETE FROM eco_training WHERE vref=203');
+$db->query('UPDATE eco_units SET u11=0 WHERE vref=203');
+$db->query('UPDATE eco_vdata SET pop=25,maxstore=1200,maxcrop=1200 WHERE wref=203');
+stock(203,1200,1200,1200,1200);
+$db->query('UPDATE eco_bot_turns SET turn_phase=2 WHERE wid=203 ORDER BY id DESC LIMIT 1');
+$sale=$database->addMarket(206,4,90,1,90,0,0,1,0);
+$msg=runTurn(203);
+check(str_contains($msg,'训练') && str_contains($msg,'接受市场挂单'),"Missing post-recruitment restock: $msg");
+check(!one("SELECT id FROM eco_market WHERE id=$sale") && one('SELECT amt FROM eco_training WHERE vref=203')['amt']>0,'Training and trade not both persisted');
+check(one('SELECT COUNT(*) n FROM eco_movement WHERE sort_type=0 AND ((`from`=203 AND `to`=206) OR (`from`=206 AND `to`=203))')['n']>=2,'Missing reciprocal deliveries');
+echo "Defender recruited and bought real replacement supplies in the same turn\n";
+
 // Defenders can act on an existing alliance relationship before development.
 $db->query("UPDATE eco_users SET alliance=0 WHERE id IN (102,103)");
 $db->query("UPDATE eco_fdata SET f37t=18,f37=3 WHERE vref=203");

@@ -548,13 +548,19 @@ final class BotTasks
         foreach (self::RES as $r) $this->v->{'a'.$r}=$stock[$r];
     }
 
-    private function buildAndRestock(array $job, array $plan, array $operation, string $role): string
+    /** A long turn interval can refill the warehouse before the next visit.
+     * Look for an existing order immediately after a real debit, when the
+     * village actually has room for delivery. Never post on forecast demand.
+     */
+    private function restockAfterSpend(string $result,array $reserve,string $role): string
     {
-        $result=$this->queueBuilding($job);
-        if ($role!=='trader' || !$this->b->getTypeLevel(17)) return $result;
+        if (!$this->b->getTypeLevel(17)) return $result;
+        $before=[];
+        foreach (self::RES as $r) $before[$r]=(int)$this->v->{'a'.$r};
         $this->refreshStock();
-        $remaining=array_values(array_filter($plan,fn($other)=>$other['slot']!==$job['slot']));
-        $deal=$this->tradeForPlan($this->reserve($remaining,$operation),true,true,$job['cost']);
+        $spent=[];
+        foreach (self::RES as $r) $spent[$r]=max(0,$before[$r]-(int)$this->v->{'a'.$r});
+        $deal=$this->tradeForPlan($reserve,$role==='trader',true,$spent);
         return $deal ? $result.'；'.$deal : $result;
     }
 
@@ -607,7 +613,11 @@ final class BotTasks
         // Reserve one affordable batch while rebuilding a military garrison.
         $batch = $military && $recruit && $v->getProd('crop')>=2
             ? min(3,$goal-(int)$v->unitarray["u$unit"]) : 0;
-        foreach (self::RES as $r) $operation[$r]=max($operation[$r]??0,$batch*($recruit[$r]??0));
+        $garrisonReserve=[];
+        foreach (self::RES as $r) {
+            $garrisonReserve[$r]=$batch*($recruit[$r]??0);
+            $operation[$r]=max($operation[$r]??0,$garrisonReserve[$r]);
+        }
         $reserve = $this->reserve($plan,$operation);
 
         if ($role==='trader' && ($deal=$this->tradeForPlan($reserve,true,true))) {
@@ -621,14 +631,16 @@ final class BotTasks
         // Reinforcements to allies in danger take precedence over routine activity.
         if ($this->user['alliance'] && $this->b->getTypeLevel(16)>0 &&
             ($result=$this->march('defender',$infantry))) return $result;
-        $job=$this->affordableJob($plan,$batch ? $operation : []);
+        $job=$this->affordableJob($plan,$garrisonReserve);
         if ($phase!==2 || !$job) {
             if ($role==='raider' && $this->b->getTypeLevel(16)>0 && ($result=$this->march('raider',$infantry))) return $result;
             $settlers=$tribe*10;
             if ($this->b->getTypeLevel(16)>0 && $v->unitarray["u$settlers"]>=3 && ($result=$this->march('settler',$settlers))) return $result;
             if ($role==='raider' && $stage>=3 && $this->b->getTypeLevel(20)>0 && ($result=$this->cavalry())) return $result;
             if ($recruit && $v->getProd('crop')>=2 &&
-                ($result=$this->train($unit,$goal,$military?'补足作战与守备兵力':'准备本族部队'))) return $result;
+                ($result=$this->train($unit,$goal,$military?'补足作战与守备兵力':'准备本族部队'))) {
+                return $this->restockAfterSpend($result,$reserve,$role);
+            }
             if ($role==='settler' && $this->b->getTypeLevel(19)>0 && $v->getProd('crop')>=2 &&
                 ($result=$this->train($infantry,2*$stage,'保护移民基地'))) return $result;
             if ($result=$this->tradeForPlan($reserve,$role==='trader')) return $result;
@@ -639,7 +651,11 @@ final class BotTasks
             && $this->b->getTypeLevel(16)>0 && ($this->b->getTypeLevel($residence)>=10 || $this->b->getTypeLevel(26)>=10)
             && count($this->db->getProfileVillages($this->user['id']))===1 && $v->getProd('crop')>=2
             && ($result=$this->train($tribe*10,3,'准备建立分村'))) return $result;
-        if ($job) return $this->buildAndRestock($job,$plan,$operation,$role);
+        if ($job) {
+            $result=$this->queueBuilding($job);
+            $remaining=array_values(array_filter($plan,fn($other)=>$other['slot']!==$job['slot']));
+            return $this->restockAfterSpend($result,$this->reserve($remaining,$operation),$role);
+        }
 
         if ($this->b->buildArray) return '等待建设队列；本轮没有可执行的建设或交易';
         if (!$plan) return '已完成当前阶段建设目标';
