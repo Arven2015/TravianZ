@@ -172,6 +172,58 @@ final class BotTasks
         return $plots;
     }
 
+    private int $shortageMask = 0;
+
+    public function shortageMask(): int
+    {
+        return $this->shortageMask;
+    }
+
+    /** Observe a normal project before changing priorities. Paid queue entries
+     * and capacity limits are not evidence of inadequate field production. */
+    private function productionGoals(array $plan, array $operation, int $phase): array
+    {
+        $incoming = $this->db->getMovement(0,$this->v->wid,1,false);
+        $cost = [];
+        foreach ($plan as $job) {
+            $status=$this->b->canBuild($job['slot'],$job['gid']);
+            if ($status===7 || $status===8) {
+                $cost=$job['cost'];
+                break;
+            }
+        }
+        $scores=[];
+        foreach (self::RES as $i=>$r) {
+            $capacity=$r==='crop' ? $this->v->maxcrop : $this->v->maxstore;
+            $available=$this->v->{'a'.$r}+array_sum(array_column($incoming,$r));
+            $needed=min($capacity,($cost[$r]??0)+($operation[$r]??0));
+            if ($needed>$available) $this->shortageMask |= 1<<$i;
+            if ($available<$capacity*0.75) $scores[$i]=0;
+        }
+        if ($phase!==2 || !$scores) return [];
+        $recent=$this->db->dblink->execute_query('SELECT shortage_mask,decision FROM '.TB_PREFIX.'bot_turns
+            WHERE uid=? AND wid=? AND decided>=UNIX_TIMESTAMP()-86400 ORDER BY id DESC LIMIT 24',
+            [$this->user['id'],$this->v->wid]);
+        $minimum=max(3,(int)ceil($recent->num_rows/4));
+        foreach ($recent as $row) {
+            foreach ($scores as $i=>$count) {
+                // Pre-upgrade rows only have the explicit wait message.
+                $hit=$row['shortage_mask']===null
+                    ? str_contains($row['decision'],'还缺') && preg_match('/'.self::RES_LABEL[self::RES[$i]].'[0-9]+/u',$row['decision'])
+                    : ((int)$row['shortage_mask'] & (1<<$i));
+                if ($hit) $scores[$i]++;
+            }
+        }
+        arsort($scores);
+        $goals=[];
+        foreach ($scores as $i=>$count) {
+            if ($count<$minimum) break;
+            $gid=$i+1;
+            $goals[]=[$gid,$this->b->levelLimit($gid),true,'core'=>true,'shortage_count'=>$count];
+        }
+        return $goals;
+    }
+
     private function buildingPlan(array $goals): array
     {
         $plan = [];
@@ -200,7 +252,7 @@ final class BotTasks
                     $plan[$key] ??= $upgrade;
                 }
             }
-            $plan["$slot:$gid"] ??= ['gid'=>$gid, 'slot'=>$slot, 'level'=>$level+1, 'cost'=>$cost, 'core'=>!empty($goal['core'])];
+            $plan["$slot:$gid"] ??= ['gid'=>$gid, 'slot'=>$slot, 'level'=>$level+1, 'cost'=>$cost, 'core'=>!empty($goal['core']), 'shortage_count'=>$goal['shortage_count']??0];
         }
         return array_values($plan);
     }
@@ -212,7 +264,8 @@ final class BotTasks
         $this->db->modifyResource($wid, $cost['wood'], $cost['clay'], $cost['iron'], $cost['crop'], 0);
         $this->db->addBuilding($wid, $slot, $gid, 0, time()+$cost['time'], 0, $level);
         $name = Building::procResType($gid);
-        return "建设{$name}至{$level}级";
+        $reason=empty($job['shortage_count']) ? '' : '（近期有'.$job['shortage_count'].'轮缺'.self::RES_LABEL[self::RES[$gid-1]].'）';
+        return "建设{$name}至{$level}级".$reason;
     }
 
     /** Budget the next two distinct improvements and the next planned operation.
@@ -635,6 +688,13 @@ final class BotTasks
         foreach (self::RES as $r) {
             $garrisonReserve[$r]=$batch*($recruit[$r]??0);
             $operation[$r]=max($operation[$r]??0,$garrisonReserve[$r]);
+        }
+        $promoted=$this->productionGoals($plan,$operation,$phase);
+        if ($promoted) {
+            // Preserve a ready first marketplace and prevent a food crisis.
+            $prefix=[[17,1,'core'=>true]];
+            if ($v->getProd('crop')<=1) $prefix[]=[4,$this->b->levelLimit(4),true,'core'=>true];
+            $plan=$this->buildingPlan(array_merge($prefix,$promoted,$goals));
         }
         $reserve = $this->reserve($plan,$operation);
 

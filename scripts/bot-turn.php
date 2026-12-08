@@ -47,6 +47,7 @@ try {
     // Don't initiate new business while this account is waiting to retire.
     $target=BotPopulation::targets($settings)[$actor['role']];
     $rank=$db->execute_query("SELECT COUNT(*) FROM {$p}bot_players WHERE active=1 AND role=? AND uid<=?",[$actor['role'],$actor['id']])->fetch_row()[0];
+    $shortageMask=null;
     if ($rank>$target) {
         $result='等待已有行军和交易结束后停用';
     } else {
@@ -58,10 +59,12 @@ try {
         $village=new Village();
         $village->tick();
         $building=new Building();
-        $result=(new BotTasks($database,$village,$building,$actor,(int)$settings['raid_mask']))->decide($actor['role'],$phase);
+        $tasks=new BotTasks($database,$village,$building,$actor,(int)$settings['raid_mask']);
+        $result=$tasks->decide($actor['role'],$phase);
+        $shortageMask=$tasks->shortageMask();
     }
-    $db->execute_query("INSERT INTO {$p}bot_turns (uid,wid,decided,next_turn,decision,turn_phase) VALUES (?,?,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()+?,?,?)",
-        [$actor['id'],$wid,random_int((int)$settings['turn_min'],(int)$settings['turn_max']),$result,$phase]);
+    $db->execute_query("INSERT INTO {$p}bot_turns (uid,wid,decided,next_turn,decision,turn_phase,shortage_mask) VALUES (?,?,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()+?,?,?,?)",
+        [$actor['id'],$wid,random_int((int)$settings['turn_min'],(int)$settings['turn_max']),$result,$phase,$shortageMask]);
     $db->commit();
     echo "$wid $result\n";
 } catch(Throwable $error) {

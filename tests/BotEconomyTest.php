@@ -344,3 +344,25 @@ $db->query('UPDATE eco_movement SET proc=1 WHERE `to`=203 AND sort_type=3');
 $msg=runTurn(203);
 check(str_contains($msg,'增援') && (int)one('SELECT u11 FROM eco_units WHERE vref=203')['u11']===8,"Failed to reinforce and leave eight guards: $msg");
 echo "Equal alliance eligibility across roles; defender held under attack and reinforced with six of fourteen\n";
+
+
+foreach ([201=>1,202=>2] as $wid=>$expected) {
+    matureVillage($wid,[15=>3,10=>1,11=>1,16=>1,17=>1,18=>3,19=>1]);
+    $db->query("UPDATE eco_vdata SET pop=25,maxstore=1200,maxcrop=1200 WHERE wref=$wid");
+    $db->query('UPDATE eco_fdata SET '.implode(',',array_map(fn($i)=>"f$i=1",range(1,18)))." WHERE vref=$wid");
+    stock($wid,600,600,600,600);
+    for ($i=0;$i<24;$i++) {
+        $mask=$i<12 ? 1<<($expected-1) : 0;
+        $db->execute_query('INSERT INTO eco_bot_turns (uid,wid,decided,next_turn,decision,turn_phase,shortage_mask) VALUES(?,?,UNIX_TIMESTAMP(),0,?,1,?)',
+            [$wid-100,$wid,'fixture',$mask]);
+    }
+    $job=nextJob($wid);
+    check($job && (int)$job['type']===$expected,"Village $wid ignored its own shortage history");
+    check(str_contains(one("SELECT decision FROM eco_bot_turns WHERE wid=$wid ORDER BY id DESC LIMIT 1")['decision'],'近期有12轮缺'),'Missing shortage explanation');
+}
+$db->query('DELETE FROM eco_bdata WHERE wid=201');
+stock(201,0,0,0,1200);
+runTurn(201);
+$mask=(int)one('SELECT shortage_mask FROM eco_bot_turns WHERE wid=201 ORDER BY id DESC LIMIT 1')['shortage_mask'];
+check(($mask & 7)===7 && !($mask & 8),'Incorrect post-migration shortage observation');
+echo "Per-village shortage history and structured observations verified\n";

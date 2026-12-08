@@ -2540,6 +2540,7 @@ CREATE TABLE IF NOT EXISTS `%PREFIX%bot_turns` (
  decided int unsigned NOT NULL,
  next_turn int unsigned NOT NULL,
  turn_phase tinyint unsigned DEFAULT NULL,
+ shortage_mask tinyint unsigned DEFAULT NULL,
  decision varchar(240) NOT NULL,
  KEY village_turn (wid,id),
  KEY actor_turn (uid,id),

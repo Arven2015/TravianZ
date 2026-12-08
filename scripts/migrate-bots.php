@@ -17,4 +17,5 @@ $database->dblink->query("ALTER TABLE `$table`
     ADD COLUMN IF NOT EXISTS raid_mask tinyint unsigned NOT NULL DEFAULT 15");
 $database->dblink->query("INSERT IGNORE INTO `$table` (id) VALUES (1)");
 $database->dblink->query('ALTER TABLE '.TB_PREFIX.'bot_turns ADD COLUMN IF NOT EXISTS turn_phase tinyint unsigned DEFAULT NULL');
+$database->dblink->query('ALTER TABLE '.TB_PREFIX.'bot_turns ADD COLUMN IF NOT EXISTS shortage_mask tinyint unsigned DEFAULT NULL');
 echo "NPC tables are ready.\n";
