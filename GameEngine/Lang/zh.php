@@ -380,6 +380,7 @@ tz_def('NPC_ADMIN_INTERVAL', '每村行动间隔（秒）');
 tz_def('NPC_ADMIN_MIN', '最短');
 tz_def('NPC_ADMIN_MAX', '最长');
 tz_def('NPC_ADMIN_INTERVAL_HELP', '每次决策后随机等待这个范围内的秒数，到期后在下一次每分钟检查时行动。两个值相同即为固定间隔。修改后会从各村上次决策重新计算。');
+tz_def('NPC_ADMIN_SIEGE', '允许成熟掠夺派训练攻城器械，并根据战报强攻上方勾选的村庄');
 tz_def('NPC_ADMIN_RAIDS', '掠夺派允许攻击的目标');
 tz_def('NPC_ADMIN_RAID_HELP', '已占领绿洲包含真人和假人占领的绿洲。全部取消可停止新的掠夺，已出发的部队继续行军。');
 tz_def('NPC_ADMIN_ROLE', '类型');

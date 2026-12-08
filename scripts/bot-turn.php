@@ -59,7 +59,7 @@ try {
         $village=new Village();
         $village->tick();
         $building=new Building();
-        $tasks=new BotTasks($database,$village,$building,$actor,(int)$settings['raid_mask']);
+        $tasks=new BotTasks($database,$village,$building,$actor,(int)$settings['raid_mask'],(bool)($settings['siege_enabled'] ?? false));
         $result=$tasks->decide($actor['role'],$phase);
         $shortageMask=$tasks->shortageMask();
     }

@@ -50,6 +50,9 @@ final class BotPopulation
         $db->begin_transaction();
         try {
             $old = $db->query("SELECT turn_min,turn_max FROM {$p}bot_settings WHERE id=1 FOR UPDATE")->fetch_assoc();
+            if (isset($input['edit_siege'])) {
+                $db->execute_query("UPDATE {$p}bot_settings SET siege_enabled=? WHERE id=1",[(int)(($input['siege_enabled'] ?? '') === '1')]);
+            }
             if (isset($input['edit_raid_targets'])) {
                 $options=$input['raid_targets'] ?? [];
                 if (!is_array($options)) throw new InvalidArgumentException(defined('NPC_ADMIN_BAD_TARGET') ? NPC_ADMIN_BAD_TARGET : 'Invalid raid target option.');

@@ -49,6 +49,7 @@ tz_def('NPC_ADMIN_INTERVAL', 'Village decision interval (seconds)');
 tz_def('NPC_ADMIN_MIN', 'Minimum');
 tz_def('NPC_ADMIN_MAX', 'Maximum');
 tz_def('NPC_ADMIN_INTERVAL_HELP', 'Each village draws its own delay. Due villages act at the next minute check. Equal values give a fixed delay. Changes apply from each village’s last decision.');
+tz_def('NPC_ADMIN_SIEGE', 'Allow mature raiders to train siege engines and use battle reports to assault selected village types');
 tz_def('NPC_ADMIN_RAIDS', 'Allowed raid targets');
 tz_def('NPC_ADMIN_RAID_HELP', 'Occupied oases include those held by humans and NPCs. Clear all targets to stop new raids. Troops already marching continue.');
 tz_def('NPC_ADMIN_ROLE', 'Role');

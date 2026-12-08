@@ -10,7 +10,7 @@ final class BotTasks
 
     private array $grudges=[]; // attacker IDs, strongest evidence first
 
-    public function __construct(private $db, private $v, private $b, private array $user, private int $raidMask=15) {}
+    public function __construct(private $db, private $v, private $b, private array $user, private int $raidMask=15, private bool $siegeEnabled=false) {}
 
     private function field(int $gid, bool $highest, array $busy): int
     {
@@ -72,6 +72,9 @@ final class BotTasks
         $community = $stage>=2 ? [[18,$this->user['alliance'] ? 1 : 3],[17,1],[16,1],[15,3],[19,1]] : [];
         $core = array_merge($starter, $community, $earlySpecialty, $foundation);
         foreach ($core as $i=>$goal) $core[$i]['core'] = true;
+        if ($this->canDevelopSiege($role,$stage)) {
+            $specialty=array_merge($specialty,[[15,5],[22,10],[21,1],[16,3],[22,15],[21,10]]);
+        }
         $goals = array_merge($core, $specialty, $this->advancedGoals($role, $stage, $wall, $residence));
         if ($stage>=3) $goals=array_merge($goals,$this->lateGoals($role,$fields,$wall,$residence));
         foreach ($fields as $gid) $goals[] = [$gid, $this->b->levelLimit($gid), true];
@@ -425,7 +428,7 @@ final class BotTasks
         if ($qty<1) return null;
         $technology->trainUnit($unit,$qty);
         $row=$this->db->dblink->execute_query("SELECT amt FROM {$p}training WHERE vref=? AND unit=? LIMIT 1",[$wid,$unit])->fetch_row();
-        return $row ? "训练{$row[0]}名".($unit%10===0?'移民':($unit%10===1?'步兵':'骑兵'))."：{$why}" : null;
+        return $row ? "训练{$row[0]}名".(match ($unit%10) {0=>'移民',1=>'步兵',7=>'冲撞车',8=>'投石车',default=>'骑兵'})."：{$why}" : null;
     }
 
     /** Choose an ordinary village or its occupied oasis using the same player
@@ -464,7 +467,7 @@ final class BotTasks
                 if (!($this->raidMask & $category)) continue;
                 $info=null;
                 if ($units->validateTargetPlayer((int)$t['home'],false,$info,4)!=='') continue;
-                $target=[(int)$t['id'],BotPopulation::RAID_TARGETS[$category]];
+                $target=[0=>(int)$t['id'],1=>BotPopulation::RAID_TARGETS[$category], 'category'=>$category, 'owner'=>(int)$t['owner']];
                 if ($enemy) return [...$target,(int)$t['owner']];
                 if (!$this->grudges) return $target;
                 $fallback=$target;
@@ -527,17 +530,40 @@ final class BotTasks
         }
         if (!$tile) return null;
         $to=(int)$tile[0];
-        $duration=$units->getWalkingTroopsTime($wid,$to,$this->user['id'],$this->user['tribe'],["u$slot"=>$qty],1,'u');
-        $duration=$this->db->getArtifactsValueInfluence($this->user['id'],$wid,2,$duration);
-        $ab=$v->abarray;
         $army=array_fill(1,11,0);
         $army[$slot]=$qty;
-        $ref=$this->db->addAttack($wid,...[...array_values($army),$type,0,0,0,...array_map(fn($i)=>(int)$ab["b$i"],range(1,8))]);
-        $this->db->modifyUnit($wid,[$unit],[$qty],[0]);
+        $base=$unit-$slot;
+        $targets=['ctar1'=>0,'ctar2'=>0];
+        $villageTarget=in_array($tile['category']??0,[BotPopulation::HUMAN_VILLAGE,BotPopulation::BOT_VILLAGE],true);
+        if ($type===4 && $villageTarget && $this->canDevelopSiege($role,self::stage((int)$v->pop))
+            && ($v->unitarray['u'.($base+7)] || $v->unitarray['u'.($base+8)])
+            && $this->siegeWarranted($to,$tile['owner'])) {
+            $info=null;
+            if ($units->validateTargetPlayer($to,false,$info,3)==='') {
+                $type=3;
+                foreach ([7,8] as $i) $army[$i]=min(3,(int)$v->unitarray['u'.($base+$i)]);
+                if ($army[8]) {
+                    $targets['ctar1']=$this->b->getTypeLevel(16)>=10 ? 19 : 10;
+                    $units->resolveCatapultTargets($targets,['to_vid'=>$to,'u8'=>$army[8]]);
+                }
+            }
+        }
+        $walking=[]; $ids=[]; $amounts=[];
+        foreach (array_filter($army) as $i=>$count) {
+            $walking["u$i"]=$count;
+            $ids[]=$base+$i;
+            $amounts[]=$count;
+        }
+        $duration=$units->getWalkingTroopsTime($wid,$to,$this->user['id'],$this->user['tribe'],$walking,1,'u');
+        $duration=$this->db->getArtifactsValueInfluence($this->user['id'],$wid,2,$duration);
+        $ab=$v->abarray;
+        $ref=$this->db->addAttack($wid,...[...array_values($army),$type,$targets['ctar1'],$targets['ctar2'],0,...array_map(fn($i)=>(int)$ab["b$i"],range(1,8))]);
+        $this->db->modifyUnit($wid,$ids,$amounts,array_fill(0,count($ids),0));
         $this->db->addMovement(3,$wid,$to,$ref,time(),time()+$duration);
-        if ($type===4 && in_array($tile[1], [BotPopulation::RAID_TARGETS[BotPopulation::HUMAN_VILLAGE],BotPopulation::RAID_TARGETS[BotPopulation::BOT_VILLAGE]], true) && $this->db->hasBeginnerProtection($wid)) {
+        if ($villageTarget && $this->db->hasBeginnerProtection($wid)) {
             $this->db->updateUserField($this->user['id'],'protect',0,1);
         }
+        if ($type===3) return "依据战报强攻村庄 $to：护卫 $qty，冲撞车 {$army[7]}，投石车 {$army[8]}";
         return ($type===4?(isset($tile[2])?'反击玩家 #'.$tile[2].'，前往':'前往').$tile[1].'掠夺':'增援遭到攻击的盟村')."：{$qty}名".($slot===1?'步兵':'骑兵')."，目标 $to";
     }
 
@@ -596,11 +622,43 @@ final class BotTasks
 
     private const CAVALRY = [1=>5,2=>15,3=>24,6=>54,7=>64,8=>75,9=>85];
 
+    private function canDevelopSiege(string $role,int $stage): bool
+    {
+        return $this->siegeEnabled && $role==='raider' && $stage>=3
+            && ($this->raidMask & (BotPopulation::HUMAN_VILLAGE | BotPopulation::BOT_VILLAGE));
+    }
+
+    // Read the attacker's own report. The numeric prefix precedes the village
+    // name, which can contain commas. A changed owner invalidates the evidence.
+    private function siegeWarranted(int $to,int $owner): bool
+    {
+        $uid=(int)$this->user['id'];
+        $p=TB_PREFIX;
+        $report=$this->db->dblink->execute_query("SELECT data FROM {$p}ndata
+            WHERE uid=? AND toWref=? AND time>=UNIX_TIMESTAMP()-604800 AND del=0
+            AND (ntype IN (1,2,3) OR (ntype=9 AND archive IN (1,2,3)))
+            ORDER BY time DESC,id DESC LIMIT 1",[$uid,$to])->fetch_assoc();
+        if (!$report) return false;
+        $fields=array_slice(explode(',',(string)$report['data'],31),0,30);
+        if (count($fields)!==30 || count(array_filter($fields,'ctype_digit'))!==30
+            || (int)$fields[0]!==$uid || (int)$fields[1]!== (int)$this->v->wid
+            || (int)$fields[28]!==$owner || (int)$fields[29]!==$to) return false;
+        $sent=array_sum(array_slice($fields,3,10));
+        $lost=array_sum(array_slice($fields,13,10));
+        $loot=array_sum(array_slice($fields,23,4));
+        $capacity=(int)$fields[27];
+        return $lost>0 && 3*$lost<=$sent && $capacity>0 && 2*$loot<$capacity;
+    }
+
     private function cavalry(): ?string
     {
+        return $this->researchOrTrain(self::CAVALRY[(int)$this->user['tribe']],12,'骑兵');
+    }
+
+    private function researchOrTrain(int $unit,int $goal,string $name): ?string
+    {
         global $technology,$logging;
-        $unit=self::CAVALRY[(int)$this->user['tribe']];
-        if ($technology->getTech($unit)) return $this->train($unit,12,'发展骑兵队');
+        if ($technology->getTech($unit)) return $this->train($unit,$goal,'发展'.$name.'队');
         if (!$technology->meetRRequirement($unit) || $this->v->researching) return null;
         $cost=$GLOBALS['r'.$unit]??null;
         if (!$cost) return null;
@@ -610,7 +668,7 @@ final class BotTasks
         $this->db->modifyResource($wid,$cost['wood'],$cost['clay'],$cost['iron'],$cost['crop'],0);
         $this->db->addResearch($wid,'t'.$unit,time()+$duration);
         $logging->addTechLog($wid,'t'.$unit,1);
-        return '学院开始研究本族骑兵';
+        return '学院开始研究本族'.$name;
     }
 
     private function refreshStock(): void
@@ -680,6 +738,16 @@ final class BotTasks
                 $operation = $GLOBALS['u'.$cavalry];
             }
         }
+        if ($this->canDevelopSiege($role,$stage)) {
+            global $technology;
+            foreach ([7,8] as $slot) {
+                $engine=($tribe-1)*10+$slot;
+                if (!$technology->meetRRequirement($engine) || $v->unitarray["u$engine"]>=3) continue;
+                $cost=$GLOBALS[($technology->getTech($engine)?'u':'r').$engine];
+                foreach (self::RES as $r) $operation[$r]=max($operation[$r]??0,$cost[$r]);
+                break;
+            }
+        }
         $military = in_array($role,['defender','raider'],true);
         // Reserve one affordable batch while rebuilding a military garrison.
         $batch = $military && $recruit && $v->getProd('crop')>=2
@@ -710,6 +778,11 @@ final class BotTasks
         if ($this->user['alliance'] && $this->b->getTypeLevel(16)>0 &&
             ($result=$this->march('defender',$infantry))) return $result;
         $job=$this->affordableJob($plan,$garrisonReserve);
+        if ($phase===1 && $this->canDevelopSiege($role,$stage) && $v->getProd('crop')>=2) {
+            foreach ([7=>'冲撞车',8=>'投石车'] as $slot=>$name) {
+                if ($result=$this->researchOrTrain(($tribe-1)*10+$slot,3,$name)) return $result;
+            }
+        }
         if ($phase!==2 || !$job) {
             if ($role==='raider' && $this->b->getTypeLevel(16)>0 && ($result=$this->march('raider',$infantry))) return $result;
             $settlers=$tribe*10;

@@ -366,3 +366,47 @@ runTurn(201);
 $mask=(int)one('SELECT shortage_mask FROM eco_bot_turns WHERE wid=201 ORDER BY id DESC LIMIT 1')['shortage_mask'];
 check(($mask & 7)===7 && !($mask & 8),'Incorrect post-migration shortage observation');
 echo "Per-village shortage history and structured observations verified\n";
+
+matureVillage(204,$common+[19=>10,22=>15,21=>10]);
+$db->query("UPDATE eco_users SET protect=0,alliance=0 WHERE id IN (104,106)");
+$db->query("UPDATE eco_bot_settings SET raid_mask=1,siege_enabled=1");
+$db->query("DELETE FROM eco_training WHERE vref=204");
+$db->query("DELETE FROM eco_research WHERE vref=204");
+$db->query("UPDATE eco_units SET u17=0,u18=0 WHERE vref=204");
+foreach ([17,18] as $engine) {
+    $db->query("UPDATE eco_bot_turns SET turn_phase=0 WHERE wid=204");
+    $msg=runTurn(204);
+    check((bool)one("SELECT id FROM eco_research WHERE vref=204 AND tech='t$engine'"),"Missing research for $engine: $msg");
+    $db->query("DELETE FROM eco_research WHERE vref=204");
+    $db->query("UPDATE eco_tdata SET t$engine=1 WHERE vref=204");
+    $db->query("UPDATE eco_bot_turns SET turn_phase=0 WHERE wid=204");
+    $msg=runTurn(204);
+    check((int)(one("SELECT amt FROM eco_training WHERE vref=204 AND unit=$engine")['amt']??0)===3,"Missing workshop batch: $msg");
+    $db->query("DELETE FROM eco_training WHERE vref=204");
+    $db->query("UPDATE eco_units SET u$engine=3 WHERE vref=204");
+}
+foreach ([[null,0,1,4],[2,90,1,4],[6,0,1,4],[2,0,0,4],[2,0,1,3]] as [$loss,$loot,$enabled,$type]) {
+    if ($loss!==null) {
+        $report=[104,204,2,10,...array_fill(0,9,0),$loss,...array_fill(0,9,0),$loot,0,0,0,100,106,206,'Village 206'];
+        $database->addNotice(104,206,0,2,'Fixture',implode(',',$report));
+    }
+    $db->query("UPDATE eco_bot_settings SET siege_enabled=$enabled");
+    $db->query("UPDATE eco_units SET u11=24,u15=0,u17=3,u18=3 WHERE vref=204");
+    $db->query("UPDATE eco_bot_turns SET turn_phase=2 WHERE wid=204");
+    $db->query("UPDATE eco_movement SET proc=1 WHERE `from`=204 OR `to`=204");
+    $msg=runTurn(204);
+    $attack=one("SELECT a.* FROM eco_attacks a JOIN eco_movement m ON m.ref=a.id
+        WHERE m.sort_type=3 AND m.proc=0 AND m.`from`=204 AND m.`to`=206");
+    check((int)($attack['attack_type']??0)===$type,"Unexpected march for $loss/$loot/$enabled: $msg");
+    $machines=$type===3 ? 3 : 0;
+    check((int)$attack['t7']===$machines && (int)$attack['t8']===$machines && (int)$attack['ctar1']===($machines?19:0),'Invalid siege loadout or target');
+    $home=one('SELECT u11,u17,u18 FROM eco_units WHERE vref=204');
+    check((int)$home['u11']===12 && (int)$home['u17']===3-$machines && (int)$home['u18']===3-$machines,'Incorrect garrison debit');
+}
+$db->query("UPDATE eco_bot_settings SET raid_mask=4");
+$db->query("UPDATE eco_bot_turns SET turn_phase=2 WHERE wid=204");
+$db->query("UPDATE eco_movement SET proc=1 WHERE `from`=204");
+$db->query("UPDATE eco_units SET u17=3,u18=3 WHERE vref=204");
+runTurn(204);
+check(!one("SELECT moveid FROM eco_movement WHERE proc=0 AND sort_type=3 AND `from`=204 AND `to`=206"),'Siege bypassed target permissions');
+echo "Siege research, workshop training, report decisions, target mask and army debits verified\n";

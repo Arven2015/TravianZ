@@ -13,6 +13,7 @@ tz_def('NPC_ADMIN_INTERVAL', 'Intervalo entre decisiones por aldea (segundos)');
 tz_def('NPC_ADMIN_MIN', 'Mínimo');
 tz_def('NPC_ADMIN_MAX', 'Máximo');
 tz_def('NPC_ADMIN_INTERVAL_HELP', 'Cada aldea elige su propia espera. Se comprueba cada minuto. Dos valores iguales fijan el intervalo. Los cambios se cuentan desde la última decisión.');
+tz_def('NPC_ADMIN_SIEGE', 'Permitir a los saqueadores maduros entrenar máquinas de asedio y atacar los tipos de aldea seleccionados según sus informes');
 tz_def('NPC_ADMIN_RAIDS', 'Objetivos permitidos para incursiones');
 tz_def('NPC_ADMIN_RAID_HELP', 'Los oasis ocupados incluyen los de humanos y NPC. Desmarca todo para detener nuevas incursiones. Las tropas en marcha continúan.');
 tz_def('NPC_ADMIN_ROLE', 'Tipo');

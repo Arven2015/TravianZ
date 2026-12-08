@@ -17,6 +17,7 @@ tz_def('NPC_ADMIN_INTERVAL', 'Intervalle entre décisions par village (secondes)
 tz_def('NPC_ADMIN_MIN', 'Minimum');
 tz_def('NPC_ADMIN_MAX', 'Maximum');
 tz_def('NPC_ADMIN_INTERVAL_HELP', 'Chaque village tire son délai au hasard et agit au prochain contrôle par minute. Deux valeurs identiques fixent le délai. Le calcul repart de la dernière décision.');
+tz_def('NPC_ADMIN_SIEGE', 'Autoriser les pillards avancés à former des engins de siège et à attaquer les types de villages sélectionnés selon leurs rapports');
 tz_def('NPC_ADMIN_RAIDS', 'Cibles de pillage autorisées');
 tz_def('NPC_ADMIN_RAID_HELP', 'Les oasis occupées peuvent appartenir à un joueur humain ou PNJ. Décochez tout pour arrêter les nouveaux pillages. Les troupes en route poursuivent leur marche.');
 tz_def('NPC_ADMIN_ROLE', 'Rôle');

@@ -823,7 +823,7 @@ class Units {
         }
     }
 
-    private function resolveCatapultTargets(&$post, $data) {
+    public function resolveCatapultTargets(&$post, $data) {
         global $database, $village, $session;
 
         // Check if have WW owner have artefact Rivals great confusion or Artefact of the unique fool with that effect

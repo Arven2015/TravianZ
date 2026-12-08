@@ -40,6 +40,8 @@ $counts = BotPopulation::counts($botDb);
         <?php endforeach ?>
         <p><?= e(NPC_ADMIN_RAID_HELP) ?></p>
     </fieldset>
+    <p><input type="hidden" name="edit_siege" value="1">
+        <label><input type="checkbox" name="siege_enabled" value="1" <?= !empty($settings['siege_enabled']) ? 'checked' : '' ?>><?= e(NPC_ADMIN_SIEGE) ?></label></p>
     <table cellpadding="5">
         <thead><tr><th><?= e(NPC_ADMIN_ROLE) ?></th><th><?= e(NPC_ADMIN_SHARE) ?></th><th><?= e(NPC_ADMIN_COUNT) ?></th><th><?= e(NPC_ADMIN_ACTIVE) ?></th></tr></thead>
         <tbody>

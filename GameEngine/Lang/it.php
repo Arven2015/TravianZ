@@ -17,6 +17,7 @@ tz_def('NPC_ADMIN_INTERVAL', 'Intervallo decisionale per villaggio (secondi)');
 tz_def('NPC_ADMIN_MIN', 'Minimo');
 tz_def('NPC_ADMIN_MAX', 'Massimo');
 tz_def('NPC_ADMIN_INTERVAL_HELP', 'Ogni villaggio estrae la propria attesa e agisce al controllo del minuto successivo. Valori uguali fissano il ritardo. I cambiamenti decorrono dall’ultima decisione.');
+tz_def('NPC_ADMIN_SIEGE', 'Consenti ai razziatori avanzati di addestrare macchine da assedio e assaltare i tipi di villaggio selezionati in base ai rapporti');
 tz_def('NPC_ADMIN_RAIDS', 'Bersagli di razzia consentiti');
 tz_def('NPC_ADMIN_RAID_HELP', 'Le oasi occupate comprendono quelle di giocatori umani e PNG. Deseleziona tutto per fermare le nuove razzie. Le truppe in marcia proseguono.');
 tz_def('NPC_ADMIN_ROLE', 'Ruolo');

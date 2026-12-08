@@ -17,6 +17,7 @@ tz_def('NPC_ADMIN_INTERVAL', 'Interval între decizii pe sat (secunde)');
 tz_def('NPC_ADMIN_MIN', 'Minim');
 tz_def('NPC_ADMIN_MAX', 'Maxim');
 tz_def('NPC_ADMIN_INTERVAL_HELP', 'Fiecare sat își alege aleatoriu pauza și acționează la următoarea verificare pe minut. Valori egale fixează intervalul. Modificările se calculează de la ultima decizie.');
+tz_def('NPC_ADMIN_SIEGE', 'Permite jefuitorilor avansați să antreneze mașini de asediu și să atace tipurile de sate selectate pe baza rapoartelor');
 tz_def('NPC_ADMIN_RAIDS', 'Ținte permise pentru raiduri');
 tz_def('NPC_ADMIN_RAID_HELP', 'Oazele ocupate includ atât jucători umani, cât și NPC. Debifează toate țintele pentru a opri raidurile noi. Trupele deja plecate își continuă drumul.');
 tz_def('NPC_ADMIN_ROLE', 'Rol');

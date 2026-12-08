@@ -14,6 +14,7 @@ $table = TB_PREFIX.'bot_settings';
 $database->dblink->query("ALTER TABLE `$table`
     ADD COLUMN IF NOT EXISTS turn_min int unsigned NOT NULL DEFAULT 90,
     ADD COLUMN IF NOT EXISTS turn_max int unsigned NOT NULL DEFAULT 160,
+    ADD COLUMN IF NOT EXISTS siege_enabled tinyint unsigned NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS raid_mask tinyint unsigned NOT NULL DEFAULT 15");
 $database->dblink->query("INSERT IGNORE INTO `$table` (id) VALUES (1)");
 $database->dblink->query('ALTER TABLE '.TB_PREFIX.'bot_turns ADD COLUMN IF NOT EXISTS turn_phase tinyint unsigned DEFAULT NULL');

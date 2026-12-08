@@ -2520,6 +2520,7 @@ CREATE TABLE IF NOT EXISTS `%PREFIX%bot_settings` (
   defender tinyint unsigned NOT NULL DEFAULT 20,
   raider tinyint unsigned NOT NULL DEFAULT 15,
   settler tinyint unsigned NOT NULL DEFAULT 10,
+  siege_enabled tinyint unsigned NOT NULL DEFAULT 0,
   raid_mask tinyint unsigned NOT NULL DEFAULT 15,
   turn_min int unsigned NOT NULL DEFAULT 90,
   turn_max int unsigned NOT NULL DEFAULT 160,
