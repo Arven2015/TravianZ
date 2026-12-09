@@ -58,6 +58,32 @@ final class BotDiplomacy
         return "近7天到货{$c['delivery']}次、增援{$c['support']}次、遇袭{$c['attack']}次";
     }
 
+    // A member can vouch for a candidate, but only the leader issues the invite.
+    private static function inviteReferral($db,int $aid,int $leader,array $contacts): ?string
+    {
+        $p=TB_PREFIX; $sql=$db->dblink;
+        $rows=$sql->execute_query("SELECT r.member,r.candidate FROM {$p}bot_referrals r
+            JOIN {$p}users m ON m.id=r.member AND m.alliance=r.alliance
+            JOIN {$p}bot_players bm ON bm.uid=m.id AND bm.active=1
+            JOIN {$p}users u ON u.id=r.candidate AND u.alliance=0
+            JOIN {$p}bot_players b ON b.uid=u.id AND b.active=1
+            WHERE r.alliance=? AND r.invitation IS NULL AND r.created>=UNIX_TIMESTAMP()-604800 AND u.access=?
+            ORDER BY r.created,r.member,r.candidate",[$aid,USER]);
+        foreach ($rows as $row) {
+            $member=(int)$row['member']; $peer=(int)$row['candidate'];
+            if (($contacts[$peer]['attack']??0) || $db->getInvitation2($peer,$aid)) continue;
+            $c=self::contacts($sql,$member)[$peer]??null;
+            if (!$c || $c['attack'] || $c['score']<4) continue;
+            $db->sendInvitation($peer,$aid,$leader);
+            $invite=$sql->insert_id;
+            $sql->execute_query("UPDATE {$p}bot_referrals SET invitation=? WHERE alliance=? AND member=? AND candidate=?",
+                [$invite,$aid,$member,$peer]);
+            $db->insertAlliNotice($aid,"盟主采纳成员 #{$member} 的推荐，邀请玩家 #$peer");
+            return "采纳成员 #$member 的推荐并邀请 #$peer";
+        }
+        return null;
+    }
+
     public static function act($db, array $actor, int $embassy): ?string
     {
         $uid=(int)$actor['id']; $aid=(int)$actor['alliance']; $p=TB_PREFIX; $sql=$db->dblink;
@@ -65,16 +91,23 @@ final class BotDiplomacy
         if (!$aid) {
             // Prefer the most trusted inviter. Recheck the actual alliance and
             // capacity under a lock before changing the membership.
-            $invites=$sql->execute_query("SELECT i.id,i.sender,i.alliance FROM {$p}ali_invite i JOIN {$p}users u ON u.id=i.sender AND u.alliance=i.alliance WHERE i.uid=? AND i.accept=0 ORDER BY i.id",[$uid])->fetch_all(MYSQLI_ASSOC);
-            usort($invites,fn($a,$b)=>($contacts[$b['sender']]['score']??0)<=>($contacts[$a['sender']]['score']??0));
+            $invites=$sql->execute_query("SELECT i.id,i.sender,i.alliance,m.id sponsor FROM {$p}ali_invite i
+                JOIN {$p}users u ON u.id=i.sender AND u.alliance=i.alliance
+                LEFT JOIN {$p}bot_referrals r ON r.invitation=i.id AND r.alliance=i.alliance AND r.candidate=i.uid AND r.created>=UNIX_TIMESTAMP()-604800
+                LEFT JOIN {$p}users m ON m.id=r.member AND m.alliance=i.alliance WHERE i.uid=? AND i.accept=0 ORDER BY i.id",[$uid])->fetch_all(MYSQLI_ASSOC);
+            $trust=fn($inv)=>max($contacts[$inv['sender']]['score']??0,$contacts[$inv['sponsor']]['score']??0);
+            usort($invites,fn($a,$b)=>$trust($b)<=>$trust($a));
             foreach ($invites as $inv) {
                 $c=$contacts[$inv['sender']]??null;
-                if (!$c) continue;
-                if ($c['attack']) {
+                $sponsor=$contacts[$inv['sponsor']]??null;
+                if (($c['attack']??0) || ($sponsor['attack']??0)) {
+                    $c=($c['attack']??0) ? $c : $sponsor;
                     $db->removeInvitation($inv['id']);
                     return '拒绝联盟邀请：'.self::reason($c);
                 }
-                if ($c['score']<4 || !$embassy) continue;
+                $via=($sponsor['score']??0)>($c['score']??0);
+                if ($via) $c=$sponsor;
+                if (($c['score']??0)<4 || !$embassy) continue;
                 $ally=$sql->execute_query("SELECT id,tag,`max` FROM {$p}alidata WHERE id=? FOR UPDATE",[$inv['alliance']])->fetch_assoc();
                 if (!$ally || $db->countAllianceMembers($ally['id'],false)>=$ally['max']) continue;
                 $aid=(int)$ally['id'];
@@ -84,13 +117,15 @@ final class BotDiplomacy
                 $db->createAlliPermissions($uid,$aid,'',0,0,0,0,0,0,0,0);
                 $db->procAllyPop($aid);
                 $db->insertAlliNotice($aid,"成员 #$uid 接受邀请加入联盟");
-                return "加入联盟 {$ally['tag']}：".self::reason($c);
+                return "加入联盟 {$ally['tag']}：".($via?"信任推荐人 #{$inv['sponsor']}，":"").self::reason($c);
             }
         }
-        if (!$contacts || (!$aid && $embassy<3)) return null;
+        if (!$aid && (!$contacts || $embassy<3)) return null;
         if ($aid) {
             $ally=$sql->execute_query("SELECT leader,`max` FROM {$p}alidata WHERE id=? FOR UPDATE",[$aid])->fetch_assoc();
-            if (!$ally || $ally['leader']!=$uid || $db->countAllianceMembers($aid,false)+count($db->getAliInvitations($aid)) >= $ally['max']) return null;
+            if (!$ally || $db->countAllianceMembers($aid,false)+count($db->getAliInvitations($aid)) >= $ally['max']) return null;
+            $isLeader=(int)$ally['leader']===$uid;
+            if ($isLeader && ($action=self::inviteReferral($db,$aid,$uid,$contacts))) return $action;
         }
         foreach ($contacts as $peer=>$c) {
             if ($c['score']<4 || $c['attack']) continue;
@@ -110,6 +145,13 @@ final class BotDiplomacy
                 $action="建立联盟 $tag 并邀请";
             } else {
                 if ($db->getInvitation2($peer,$aid)) continue;
+                if (!$isLeader) {
+                    $sql->execute_query("INSERT IGNORE INTO {$p}bot_referrals (alliance,member,candidate,created)
+                        VALUES (?,?,?,UNIX_TIMESTAMP())",[$aid,$uid,$peer]);
+                    if (!$sql->affected_rows) continue;
+                    $db->insertAlliNotice($aid,"成员 #$uid 向盟主推荐玩家 #$peer");
+                    return "向盟主推荐 #{$peer}：".self::reason($c);
+                }
                 $action='邀请';
             }
             $db->sendInvitation($peer,$aid,$uid);

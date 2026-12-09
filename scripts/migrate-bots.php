@@ -4,7 +4,7 @@ if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 chdir(dirname(__DIR__));
 require 'GameEngine/Database.php';
 $schema = file_get_contents('var/db/struct.sql');
-foreach (['bot_settings','bot_players','bot_turns'] as $table) {
+foreach (['bot_settings','bot_players','bot_turns','bot_referrals'] as $table) {
     if (!preg_match('/CREATE TABLE IF NOT EXISTS `%PREFIX%'.$table.'`\s*\([^;]+;/s', $schema, $match)) {
         throw new RuntimeException("Missing schema definition for $table");
     }

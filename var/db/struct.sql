@@ -2512,6 +2512,17 @@ CREATE TABLE IF NOT EXISTS `%PREFIX%healing` (
  KEY `vref` (`vref`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8;
 
+CREATE TABLE IF NOT EXISTS `%PREFIX%bot_referrals` (
+  alliance int NOT NULL,
+  member int NOT NULL,
+  candidate int NOT NULL,
+  created int unsigned NOT NULL,
+  invitation int DEFAULT NULL,
+  PRIMARY KEY (alliance,member,candidate),
+  KEY (created),
+  KEY (invitation)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8;
+
 CREATE TABLE IF NOT EXISTS `%PREFIX%bot_settings` (
   id tinyint unsigned PRIMARY KEY,
   total int unsigned NOT NULL DEFAULT 0,

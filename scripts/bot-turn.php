@@ -7,6 +7,7 @@ $db=$database->dblink;
 $p=TB_PREFIX;
 if ($argc===1) {
     $db->query("DELETE FROM {$p}bot_turns WHERE decided < UNIX_TIMESTAMP()-604800 LIMIT 10000");
+    $db->query("DELETE FROM {$p}bot_referrals WHERE created<UNIX_TIMESTAMP()-604800 LIMIT 10000");
     $due=$db->query("SELECT v.wref FROM {$p}bot_players b JOIN {$p}vdata v ON v.owner=b.uid
         LEFT JOIN {$p}bot_turns t ON t.id=(SELECT s.id FROM {$p}bot_turns s WHERE s.wid=v.wref AND s.uid=b.uid ORDER BY s.id DESC LIMIT 1)
         WHERE b.active=1 AND COALESCE(t.next_turn,0)<=UNIX_TIMESTAMP() ORDER BY COALESCE(t.next_turn,0),v.wref LIMIT 80");
