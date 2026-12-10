@@ -709,6 +709,64 @@ final class BotTasks
         return null;
     }
 
+    private function firstHero(string $role,int $stage,int $phase,array $plan,int $unit,array $reserve): ?string
+    {
+        $v=$this->v;
+        $military=in_array($role,['raider','defender'],true);
+        if (!$v->capital || $stage<($military?2:3) || $v->unitarray["u$unit"]<1
+            || $v->getProd('crop')<6) return null;
+        $p=TB_PREFIX; $uid=(int)$this->user['id'];
+        if ($this->db->dblink->execute_query("SELECT 1 FROM {$p}hero WHERE uid=? LIMIT 1",[$uid])->num_rows) return null;
+        $hasMansion=$this->b->getTypeLevel(37)>0;
+        if (!$hasMansion) {
+            foreach ($this->b->buildArray as $order) if ((int)$order['type']===37) return null;
+            $mansion=null;
+            foreach ($this->buildingPlan([[37,1]]) as $candidate) {
+                if ($candidate['gid']===37) $mansion=$candidate;
+            }
+            if (!$mansion || !in_array($this->b->canBuild($mansion['slot'],37),[7,8],true)) return null;
+        }
+        $cost=$hasMansion ? $GLOBALS["u$unit"] : $mansion['cost'];
+        // Keep the next feasible economic upgrade in the ordinary plan order,
+        // including jobs blocked only by stock or the current build queue.
+        $keep=[];
+        foreach ($plan as $job) {
+            if (!in_array($job['gid'],[1,2,3,4,10,11,15,17],true)) continue;
+            if (!in_array($this->b->canBuild($job['slot'],$job['gid']),[2,3,7,8,9],true)) continue;
+            $keep=$job['cost'];
+            break;
+        }
+        $funded=true;
+        foreach (self::RES as $r) {
+            $target=$cost[$r]+($keep[$r]??0);
+            if ($target>($r==='crop'?$v->maxcrop:$v->maxstore)) return null;
+            $reserve[$r]=max($reserve[$r],$target);
+            if ($v->{'a'.$r}<$target) $funded=false;
+        }
+        if ($funded && ($phase===1 || ($military && $phase===0))) {
+            if (!$hasMansion && $this->b->canBuild($mansion['slot'],37)!==8) return null;
+            if (!$hasMansion) return $this->queueBuilding($mansion);
+            $wid=(int)$v->wid;
+            $end=(int)round(time()+3*$cost['time']/SPEED);
+            $this->db->modifyResource($wid,$cost['wood'],$cost['clay'],$cost['iron'],$cost['crop'],0);
+            $this->db->modifyUnit($wid,[$unit],[1],[0]);
+            $this->db->dblink->execute_query("INSERT INTO {$p}hero
+                (uid,wref,unit,name,level,points,experience,dead,health,attack,defence,attackbonus,defencebonus,
+                regeneration,trainingtime,autoregen,intraining,inrevive,lastupdate)
+                VALUES (?,?,?,?,0,5,0,0,100,0,0,0,0,0,?,50,1,0,UNIX_TIMESTAMP())",
+                [$uid,$wid,$unit,$this->user['username'],$end]);
+            return '从本族步兵中招募英雄，已进入训练';
+        }
+        // Before saving for a hero, finish the early production and storage floor.
+        $floor=$military?2:3;
+        for ($i=1;$i<=18;$i++) if ($v->resarray["f$i"]<$floor) return null;
+        if (min($this->b->getTypeLevel(10),$this->b->getTypeLevel(11))<$floor) return null;
+
+        if ($funded && $phase!==2) return null;
+        if ($job=$this->affordableJob($plan,$cost)) return $this->queueBuilding($job);
+        return $this->tradeForPlan($reserve,$role==='trader') ?? '为首位英雄储备资源，同时预留下一项基础建设费用';
+    }
+
     private function villageDecision(string $role,int $stage,int $phase): string
     {
         $v = $this->v;
@@ -721,6 +779,10 @@ final class BotTasks
         $ready = $role==='settler' ? $this->b->getTypeLevel($residence)>=10 : $this->b->getTypeLevel(19)>=1;
         $recruit = $ready && $goal && $v->unitarray["u$unit"]<$goal ? $GLOBALS["u$unit"] : [];
         $goals = $this->priorities($role,$stage,$wall,$residence);
+        // A new mansion is funded together with the first hero project.
+        if (!$this->b->getTypeLevel(37)) {
+            $goals=array_filter($goals,fn($g)=>$g[0]!==37);
+        }
         // An expensive settler can require a larger store than the current
         // building goals. Promote that capacity, without blocking other work.
         if ($recruit && $role==='settler') {
@@ -770,6 +832,10 @@ final class BotTasks
         }
         $reserve = $this->reserve($plan,$operation);
 
+        // Urgent reinforcement remains available even while saving for a hero.
+        if ($this->user['alliance'] && $this->b->getTypeLevel(16)>0 &&
+            ($result=$this->march('defender',$infantry))) return $result;
+
         if ($role==='trader' && ($deal=$this->tradeForPlan($reserve,true,true))) {
             // A merchant should take a good order even on its construction turn.
             // Its payment is reserved independently of the real build queue.
@@ -778,9 +844,6 @@ final class BotTasks
             $job=$this->affordableJob($plan,[]);
             return $job ? $deal.'；'.$this->queueBuilding($job) : $deal;
         }
-        // Reinforcements to allies in danger take precedence over routine activity.
-        if ($this->user['alliance'] && $this->b->getTypeLevel(16)>0 &&
-            ($result=$this->march('defender',$infantry))) return $result;
         $constructionFund=[];
         if ($role==='raider') {
             // Budget one actual upgrade before spending on units. Use a payable
@@ -809,8 +872,10 @@ final class BotTasks
                 if ($result=$this->researchOrTrain(($tribe-1)*10+$slot,3,$name,$constructionFund)) return $result;
             }
         }
+        if (($phase!==2 || !$job) && $role==='raider' && $this->b->getTypeLevel(16)>0 &&
+            ($result=$this->march('raider',$infantry))) return $result;
+        if ($result=$this->firstHero($role,$stage,$phase,$plan,$infantry,$reserve)) return $result;
         if ($phase!==2 || !$job) {
-            if ($role==='raider' && $this->b->getTypeLevel(16)>0 && ($result=$this->march('raider',$infantry))) return $result;
             $settlers=$tribe*10;
             if ($this->b->getTypeLevel(16)>0 && $v->unitarray["u$settlers"]>=3 && ($result=$this->march('settler',$settlers))) return $result;
             if ($role==='raider' && $stage>=3 && $this->b->getTypeLevel(20)>0 && ($result=$this->cavalry($constructionFund))) return $result;

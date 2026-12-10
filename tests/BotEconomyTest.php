@@ -444,3 +444,43 @@ stock(204,40,100,50,60);
 $job=nextJob(204);
 check((int)($job['field']??0)===$slot,'Raider withheld the construction budget for infantry');
 echo "Raider funded its resource field with an incomplete garrison\n";
+
+$db->query("UPDATE eco_bot_settings SET raid_mask=0,siege_enabled=0");
+$db->query("DELETE FROM eco_ndata");
+$db->query("UPDATE eco_users SET alliance=0");
+foreach (range(201,205) as $wid) {
+    $uid=$wid-100;
+    matureVillage($wid,$common+[19=>3]);
+    $db->query("UPDATE eco_units SET u11=5 WHERE vref=$wid");
+    $db->query("UPDATE eco_bot_turns SET turn_phase=0 WHERE wid=$wid");
+    runTurn($wid);
+    $m=one("SELECT * FROM eco_bdata WHERE wid=$wid AND type=37");
+    check(!empty($m),"Missing first mansion for village $wid");
+    $database->finishBuildingLevel($wid,$m['field'],1,37);
+    $database->deleteBuildings($wid,[$m['id']]);
+    $db->query("UPDATE eco_fdata SET f1=2 WHERE vref=$wid"); // A resource field still needs upgrading.
+    stock($wid,95,75,40,40); // Just the cost of the Teuton base troop.
+    $db->query("UPDATE eco_bot_turns SET turn_phase=0 WHERE wid=$wid");
+    runTurn($wid);
+    check(!one("SELECT heroid FROM eco_hero WHERE uid=$uid"),'Consumed the protected infrastructure budget');
+    stock($wid,200000,200000,200000,200000);
+    $db->query("UPDATE eco_units SET u11=5 WHERE vref=$wid");
+    $db->query("UPDATE eco_bot_turns SET turn_phase=0 WHERE wid=$wid");
+    $msg=runTurn($wid);
+    $h=one("SELECT * FROM eco_hero WHERE uid=$uid");
+    check((int)($h['unit']??0)===11 && (int)$h['intraining']===1 && $h['trainingtime']>time() && (int)$h['wref']===$wid,"Missing hero: $msg");
+    check((int)one("SELECT u11 FROM eco_units WHERE vref=$wid")['u11']===4,'Hero did not consume exactly one infantry');
+    $db->query("UPDATE eco_bot_turns SET turn_phase=0 WHERE wid=$wid");
+    runTurn($wid);
+    check((int)one("SELECT COUNT(*) n FROM eco_hero WHERE uid=$uid")['n']===1,'Duplicate hero');
+}
+echo "All five roles built a mansion, preserved infrastructure funds and recruited exactly one hero\n";
+
+require_once 'GameEngine/Data/hero_full.php';
+require_once 'GameEngine/Automation/AutomationHero.php';
+$db->query("UPDATE eco_hero SET trainingtime=UNIX_TIMESTAMP()-1 WHERE uid BETWEEN 101 AND 105");
+$upkeep=new class { use AutomationHero { updateHero as public finishHeroTraining; } };
+$upkeep->finishHeroTraining();
+check((int)one("SELECT COUNT(*) n FROM eco_hero h JOIN eco_units u ON u.vref=h.wref
+    WHERE h.uid BETWEEN 101 AND 105 AND h.intraining=0 AND h.dead=0 AND u.hero=1")['n']===5,'Training did not produce five stationed heroes');
+echo "Normal upkeep completed first-hero training for all five roles\n";

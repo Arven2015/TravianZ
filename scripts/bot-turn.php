@@ -38,7 +38,7 @@ require_once 'GameEngine/BotTasks.php';
 $db->begin_transaction();
 try {
     $settings=$db->query("SELECT * FROM {$p}bot_settings WHERE id=1 LOCK IN SHARE MODE")->fetch_assoc();
-    $actor=$db->execute_query("SELECT b.role,u.id,u.tribe,u.alliance,u.cp,u.plus,u.b1,u.b2,u.b3,u.b4
+    $actor=$db->execute_query("SELECT b.role,u.id,u.username,u.tribe,u.alliance,u.cp,u.plus,u.b1,u.b2,u.b3,u.b4
         FROM {$p}vdata v JOIN {$p}bot_players b ON b.uid=v.owner JOIN {$p}users u ON u.id=b.uid
         WHERE v.wref=? AND b.active=1 AND u.access=? FOR UPDATE",[$wid,USER])->fetch_assoc();
     if (!$actor) { $db->rollback(); exit; }
