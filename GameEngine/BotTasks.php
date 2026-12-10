@@ -418,13 +418,17 @@ final class BotTasks
         return '按发展计划挂单：用'.$amt.self::RES_LABEL[self::RES[$give-1]].'换等量'.self::RES_LABEL[self::RES[$want-1]];
     }
 
-    private function train(int $unit,int $goal,string $why): ?string
+    private function train(int $unit,int $goal,string $why,array $keep=[]): ?string
     {
         global $technology;
         $wid=$this->v->wid; $home=(int)$this->v->unitarray["u$unit"];
         $p=TB_PREFIX;
         if ($home>=$goal || $this->db->dblink->execute_query("SELECT 1 FROM {$p}training WHERE vref=? LIMIT 1",[$wid])->num_rows) return null;
         $qty=(int)min($goal-$home,3,$technology->maxUnit($unit));
+        foreach ($keep as $r=>$reserved) {
+            $price=$GLOBALS['u'.$unit][$r];
+            if ($price>0) $qty=min($qty,(int)floor(($this->v->{'a'.$r}-$reserved)/$price));
+        }
         if ($qty<1) return null;
         $technology->trainUnit($unit,$qty);
         $row=$this->db->dblink->execute_query("SELECT amt FROM {$p}training WHERE vref=? AND unit=? LIMIT 1",[$wid,$unit])->fetch_row();
@@ -650,19 +654,19 @@ final class BotTasks
         return $lost>0 && 3*$lost<=$sent && $capacity>0 && 2*$loot<$capacity;
     }
 
-    private function cavalry(): ?string
+    private function cavalry(array $keep): ?string
     {
-        return $this->researchOrTrain(self::CAVALRY[(int)$this->user['tribe']],12,'骑兵');
+        return $this->researchOrTrain(self::CAVALRY[(int)$this->user['tribe']],12,'骑兵',$keep);
     }
 
-    private function researchOrTrain(int $unit,int $goal,string $name): ?string
+    private function researchOrTrain(int $unit,int $goal,string $name,array $keep): ?string
     {
         global $technology,$logging;
-        if ($technology->getTech($unit)) return $this->train($unit,$goal,'发展'.$name.'队');
+        if ($technology->getTech($unit)) return $this->train($unit,$goal,'发展'.$name.'队',$keep);
         if (!$technology->meetRRequirement($unit) || $this->v->researching) return null;
         $cost=$GLOBALS['r'.$unit]??null;
         if (!$cost) return null;
-        foreach (self::RES as $r) if ($this->v->{'a'.$r}<$cost[$r]) return null;
+        foreach (self::RES as $r) if ($this->v->{'a'.$r}<$cost[$r]+($keep[$r]??0)) return null;
         $wid=$this->v->wid;
         $duration=round($cost['time']*$GLOBALS['bid22'][$this->b->getTypeLevel(22)]['attri']/100/SPEED);
         $this->db->modifyResource($wid,$cost['wood'],$cost['clay'],$cost['iron'],$cost['crop'],0);
@@ -777,19 +781,41 @@ final class BotTasks
         // Reinforcements to allies in danger take precedence over routine activity.
         if ($this->user['alliance'] && $this->b->getTypeLevel(16)>0 &&
             ($result=$this->march('defender',$infantry))) return $result;
-        $job=$this->affordableJob($plan,$garrisonReserve);
+        $constructionFund=[];
+        if ($role==='raider') {
+            // Budget one actual upgrade before spending on units. Use a payable
+            // project first; if none fits yet, save for the next stock-limited one.
+            $job=$this->affordableJob($plan,[]);
+            $funded=$job;
+            if (!$funded) {
+                foreach ($plan as $option) {
+                    if ($this->b->canBuild($option['slot'],$option['gid'])===7) {
+                        $funded=$option;
+                        break;
+                    }
+                }
+            }
+            if ($funded) {
+                foreach (self::RES as $r) {
+                    $constructionFund[$r]=$funded['cost'][$r];
+                    $reserve[$r]=max($reserve[$r],$constructionFund[$r]);
+                }
+            }
+        } else {
+            $job=$this->affordableJob($plan,$garrisonReserve);
+        }
         if ($phase===1 && $this->canDevelopSiege($role,$stage) && $v->getProd('crop')>=2) {
             foreach ([7=>'冲撞车',8=>'投石车'] as $slot=>$name) {
-                if ($result=$this->researchOrTrain(($tribe-1)*10+$slot,3,$name)) return $result;
+                if ($result=$this->researchOrTrain(($tribe-1)*10+$slot,3,$name,$constructionFund)) return $result;
             }
         }
         if ($phase!==2 || !$job) {
             if ($role==='raider' && $this->b->getTypeLevel(16)>0 && ($result=$this->march('raider',$infantry))) return $result;
             $settlers=$tribe*10;
             if ($this->b->getTypeLevel(16)>0 && $v->unitarray["u$settlers"]>=3 && ($result=$this->march('settler',$settlers))) return $result;
-            if ($role==='raider' && $stage>=3 && $this->b->getTypeLevel(20)>0 && ($result=$this->cavalry())) return $result;
+            if ($role==='raider' && $stage>=3 && $this->b->getTypeLevel(20)>0 && ($result=$this->cavalry($constructionFund))) return $result;
             if ($recruit && $v->getProd('crop')>=2 &&
-                ($result=$this->train($unit,$goal,$military?'补足作战与守备兵力':'准备本族部队'))) {
+                ($result=$this->train($unit,$goal,$military?'补足作战与守备兵力':'准备本族部队',$constructionFund))) {
                 return $this->restockAfterSpend($result,$reserve,$role);
             }
             if ($role==='settler' && $this->b->getTypeLevel(19)>0 && $v->getProd('crop')>=2 &&

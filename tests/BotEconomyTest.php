@@ -429,3 +429,18 @@ $database->addNotice(111,0,0,10,'Delivery','102,1,100,0,0,0');
 check(str_contains(runTurn(211),'信任推荐人 #102'),'Candidate failed to join via trusted member');
 check((int)one('SELECT COUNT(*) n FROM eco_users WHERE alliance='.(int)$allies['aid'])['n']===3,'Missing third member');
 echo "Member referral, leader invitation, unchanged threshold and third member verified\n";
+
+matureVillage(204,$common+[19=>2]);
+$db->query("UPDATE eco_units SET u11=0,u15=0 WHERE vref=204");
+$db->query("UPDATE eco_bot_settings SET raid_mask=0,siege_enabled=0");
+$db->query("DELETE FROM eco_training WHERE vref=204");
+$field=one("SELECT * FROM eco_fdata WHERE vref=204");
+foreach (range(1,18) as $slot) {
+    if ((int)$field["f{$slot}t"]===1) break;
+}
+$db->query("UPDATE eco_fdata SET f$slot=0 WHERE vref=204");
+// Exactly one level-one woodcutter; a three-infantry reserve used to veto it.
+stock(204,40,100,50,60);
+$job=nextJob(204);
+check((int)($job['field']??0)===$slot,'Raider withheld the construction budget for infantry');
+echo "Raider funded its resource field with an incomplete garrison\n";
