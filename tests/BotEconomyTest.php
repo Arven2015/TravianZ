@@ -385,11 +385,12 @@ foreach ([17,18] as $engine) {
     $db->query("DELETE FROM eco_training WHERE vref=204");
     $db->query("UPDATE eco_units SET u$engine=3 WHERE vref=204");
 }
-foreach ([[null,0,1,4],[2,90,1,4],[6,0,1,4],[2,0,0,4],[2,0,1,3]] as [$loss,$loot,$enabled,$type]) {
+foreach ([[null,0,1,4],[2,900,1,4],[6,0,1,0],[2,0,0,0],[2,0,1,3]] as [$loss,$loot,$enabled,$type]) {
     if ($loss!==null) {
-        $report=[104,204,2,10,...array_fill(0,9,0),$loss,...array_fill(0,9,0),$loot,0,0,0,100,106,206,'Village 206'];
+        $report=[104,204,2,10,...array_fill(0,9,0),$loss,...array_fill(0,9,0),$loot,0,0,0,1000,106,206,'Village 206'];
         $database->addNotice(104,206,0,2,'Fixture',implode(',',$report));
     }
+    if ($type===3) $db->query("UPDATE eco_ndata SET time=UNIX_TIMESTAMP()-22000 WHERE uid=104 AND toWref=206");
     $db->query("UPDATE eco_bot_settings SET siege_enabled=$enabled");
     $db->query("UPDATE eco_units SET u11=24,u15=0,u17=3,u18=3 WHERE vref=204");
     $db->query("UPDATE eco_bot_turns SET turn_phase=2 WHERE wid=204");
@@ -398,11 +399,28 @@ foreach ([[null,0,1,4],[2,90,1,4],[6,0,1,4],[2,0,0,4],[2,0,1,3]] as [$loss,$loot
     $attack=one("SELECT a.* FROM eco_attacks a JOIN eco_movement m ON m.ref=a.id
         WHERE m.sort_type=3 AND m.proc=0 AND m.`from`=204 AND m.`to`=206");
     check((int)($attack['attack_type']??0)===$type,"Unexpected march for $loss/$loot/$enabled: $msg");
+    if (!$type) continue;
     $machines=$type===3 ? 3 : 0;
     check((int)$attack['t7']===$machines && (int)$attack['t8']===$machines && (int)$attack['ctar1']===($machines?19:0),'Invalid siege loadout or target');
     $home=one('SELECT u11,u17,u18 FROM eco_units WHERE vref=204');
     check((int)$home['u11']===12 && (int)$home['u17']===3-$machines && (int)$home['u18']===3-$machines,'Incorrect garrison debit');
 }
+$db->query("DELETE FROM eco_ndata WHERE uid=104");
+$db->query("UPDATE eco_bot_settings SET siege_enabled=0");
+foreach ([[12,0,null],[24,1,null],[24,0,30],[24,4,2]] as [$homeCount,$expected,$guards]) {
+    $db->query("UPDATE eco_units SET u11=$homeCount,u14=3,u15=0 WHERE vref=204");
+    $db->query("UPDATE eco_bot_turns SET turn_phase=2 WHERE wid=204");
+    $db->query("UPDATE eco_movement SET proc=1 WHERE `from`=204");
+    if ($guards!==null) {
+        $report=[104,204,2,...array_fill(0,25,0),106,206,'Target','','','',2,$guards,...array_fill(0,210,0)];
+        $database->addNotice(104,206,0,18,'Scout',implode(',',$report));
+    }
+    $msg=runTurn(204);
+    $a=one("SELECT a.* FROM eco_movement m JOIN eco_attacks a ON a.id=m.ref WHERE m.proc=0 AND m.sort_type=3 AND m.`from`=204");
+    check((int)($a['attack_type']??0)===$expected,"Unexpected scout decision: $msg");
+    if ($expected===1) check((int)$a['t4']===3 && !$a['t1'] && $a['spy']==1,'Wrong scout payload');
+}
+echo "Small force held, scout dispatched and defender count evaluated\n";
 $db->query("UPDATE eco_bot_settings SET raid_mask=4");
 $db->query("UPDATE eco_bot_turns SET turn_phase=2 WHERE wid=204");
 $db->query("UPDATE eco_movement SET proc=1 WHERE `from`=204");
@@ -496,3 +514,25 @@ $upkeep->finishHeroTraining();
 check((int)one("SELECT COUNT(*) n FROM eco_hero h JOIN eco_units u ON u.vref=h.wref
     WHERE h.uid BETWEEN 101 AND 105 AND h.intraining=0 AND h.dead=0 AND u.hero=1")['n']===5,'Training did not produce five stationed heroes');
 echo "Normal upkeep completed first-hero training for all five roles\n";
+
+$db->query("UPDATE eco_users SET alliance=".(int)$allies['aid'].",alliance_joined=0 WHERE id IN (102,103,104)");
+$db->query("UPDATE eco_movement SET proc=1");
+$db->query("UPDATE eco_units SET u11=24,u14=0,u15=0 WHERE vref IN (203,204)");
+$db->query("UPDATE eco_bot_turns SET turn_phase=2 WHERE wid IN (203,204)");
+$db->query("UPDATE eco_bot_settings SET raid_mask=1,siege_enabled=0");
+for ($i=0;$i<2;$i++) $database->addNotice(102,202,0,5,'Raid','106,206,2');
+check(str_contains(runTurn(203),'增援'),'Repeated attacks did not trigger allied reinforcement');
+check(str_contains(runTurn(204),'协助盟友反击玩家 #106'),'Repeated attacks did not trigger allied response');
+$db->query("UPDATE eco_movement SET proc=1");
+$db->query("UPDATE eco_units SET u11=24 WHERE vref=204");
+$db->query("UPDATE eco_bot_turns SET turn_phase=2 WHERE wid=204");
+$db->query("UPDATE eco_bot_settings SET raid_mask=4");
+runTurn(204);
+check(!one("SELECT moveid FROM eco_movement WHERE proc=0 AND sort_type=3 AND `from`=204"),'Alliance alert bypassed raid mask');
+$db->query("UPDATE eco_bot_settings SET raid_mask=1");
+$db->query("UPDATE eco_bot_turns SET turn_phase=2 WHERE wid=204");
+$report=[104,204,2,12,...array_fill(0,9,0),12,...array_fill(0,14,0),106,206,'Target'];
+$database->addNotice(104,206,0,3,'Wipeout',implode(',',$report),time()-36000);
+runTurn(204);
+check(!one("SELECT moveid FROM eco_movement WHERE proc=0 AND sort_type=3 AND `from`=204"),'Alliance alert bypassed defeat cooldown');
+echo "Repeated attacks triggered allied support and legal retaliation, respecting mask and defeat cooldown\n";

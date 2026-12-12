@@ -1,4 +1,6 @@
 <?php
+require_once __DIR__.'/BotRaidIntel.php';
+
 /**
  * Decisions are evaluated inside one locked village turn. Costs, construction
  * times, training and movement settlement use the same data as player actions.
@@ -8,6 +10,7 @@ final class BotTasks
     private const RES = ['wood','clay','iron','crop'];
     private const RES_LABEL = ['wood'=>'木材','clay'=>'黏土','iron'=>'铁','crop'=>'粮食'];
 
+    private array $alerts=[];
     private array $grudges=[]; // attacker IDs, strongest evidence first
 
     public function __construct(private $db, private $v, private $b, private array $user, private int $raidMask=15, private bool $siegeEnabled=false) {}
@@ -432,24 +435,33 @@ final class BotTasks
         if ($qty<1) return null;
         $technology->trainUnit($unit,$qty);
         $row=$this->db->dblink->execute_query("SELECT amt FROM {$p}training WHERE vref=? AND unit=? LIMIT 1",[$wid,$unit])->fetch_row();
-        return $row ? "训练{$row[0]}名".(match ($unit%10) {0=>'移民',1=>'步兵',7=>'冲撞车',8=>'投石车',default=>'骑兵'})."：{$why}" : null;
+        return $row ? "训练{$row[0]}名".(match ($unit%10) {0=>'移民',1=>'步兵',7=>'冲撞车',8=>'投石车',default=>in_array($unit,BotRaidIntel::SCOUTS,true)?'侦察兵':'骑兵'})."：{$why}" : null;
     }
 
     /** Choose an ordinary village or its occupied oasis using the same player
      * protection checks as the rally point. Unowned oases remain an alternative. */
-    private function raidTarget(string $near, string $distance): ?array
+    private function raidTarget(string $near, string $distance,int $strength,bool $hasScout): ?array
     {
         global $units;
         $p=TB_PREFIX; $sql=$this->db->dblink;
         $uid=(int)$this->user['id']; $alliance=(int)$this->user['alliance'];
         if (!$this->raidMask) return null;
-        $neutral="SELECT w.id FROM {$p}wdata w JOIN {$p}odata o ON o.wref=w.id
-            WHERE $near AND o.owner=2 AND o.conqured=0 ORDER BY $distance,w.id LIMIT 1";
-        $oasis=($this->raidMask & BotPopulation::FREE_OASIS) ? $sql->query($neutral)->fetch_row() : null;
-        // Choose the target class before distance sorting: the many adjacent
-        // oases would otherwise almost always hide populated villages.
-        $preferOasis=$oasis && random_int(0,1)===0;
-        if (($this->raidMask & (BotPopulation::HUMAN_VILLAGE | BotPopulation::BOT_VILLAGE | BotPopulation::OWNED_OASIS)) && (!$preferOasis || $this->grudges)) {
+        $history=BotRaidIntel::reports($sql,$uid,(int)$this->v->wid);
+        $alliedEnemies=array_column($this->alerts,'attacker');
+        $oasis=null;
+        if ($this->raidMask & BotPopulation::FREE_OASIS) {
+            $neutral="SELECT w.id FROM {$p}wdata w JOIN {$p}odata o ON o.wref=w.id
+                WHERE $near AND o.owner=2 AND o.conqured=0 ORDER BY $distance,w.id";
+            foreach ($sql->query($neutral) as $row) {
+                $id=(int)$row['id'];
+                $mission=BotRaidIntel::mission($history[$id]??[],2,$strength,$hasScout);
+                if (!$mission) continue;
+                $oasis=[$id,'无主绿洲','mission'=>$mission];
+                break;
+            }
+        }
+        $preferOasis=$oasis && ($oasis['mission']===4 || random_int(0,1)===0);
+        if ($this->raidMask & (BotPopulation::HUMAN_VILLAGE | BotPopulation::BOT_VILLAGE | BotPopulation::OWNED_OASIS)) {
             $nearby="SELECT w.id,v.wref AS home,v.owner,0 AS oasis,$distance AS dist
                 FROM {$p}wdata w JOIN {$p}vdata v ON v.wref=w.id WHERE $near
                 UNION ALL SELECT w.id,v.wref,v.owner,1,$distance
@@ -464,21 +476,25 @@ final class BotTasks
                 ORDER BY t.dist,t.id",[$uid,USER,$alliance,$alliance,$alliance]);
             $fallback=null;
             foreach ($candidates as $t) {
-                $enemy=isset($this->grudges[(int)$t['owner']]);
-                if (!$enemy && ($preferOasis || $fallback)) continue;
+                $allyHelp=in_array((int)$t['owner'],$alliedEnemies);
+                $enemy=$allyHelp || isset($this->grudges[(int)$t['owner']]);
+                $mission=BotRaidIntel::mission($history[$t['id']]??[],(int)$t['owner'],$strength,$hasScout);
+                if (!$mission || (!$enemy && $mission===1 && ($preferOasis || $fallback))) continue;
                 $category=$t['oasis'] ? BotPopulation::OWNED_OASIS
                     : ($t['bot_uid']===null ? BotPopulation::HUMAN_VILLAGE : BotPopulation::BOT_VILLAGE);
                 if (!($this->raidMask & $category)) continue;
                 $info=null;
-                if ($units->validateTargetPlayer((int)$t['home'],false,$info,4)!=='') continue;
-                $target=[0=>(int)$t['id'],1=>BotPopulation::RAID_TARGETS[$category], 'category'=>$category, 'owner'=>(int)$t['owner']];
+                if ($units->validateTargetPlayer((int)$t['home'],false,$info,$mission)!=='') continue;
+                $target=[0=>(int)$t['id'],1=>BotPopulation::RAID_TARGETS[$category], 'mission'=>$mission,'allyHelp'=>$allyHelp,'category'=>$category, 'owner'=>(int)$t['owner']];
                 if ($enemy) return [...$target,(int)$t['owner']];
-                if (!$this->grudges) return $target;
+                if ($mission===4 && !$this->grudges && !$alliedEnemies && !$preferOasis) return $target;
+                if ($preferOasis && $oasis['mission']===4) continue;
+                if ($fallback && $fallback['mission']===4) continue;
                 $fallback=$target;
             }
             if ($fallback) return $fallback;
         }
-        return $oasis ? [(int)$oasis[0],'无主绿洲'] : null;
+        return $oasis;
     }
 
     private function march(string $role,int $unit): ?string
@@ -513,9 +529,10 @@ final class BotTasks
             return "派出3名移民前往地块 $to 建立分村";
         }
         $cavalry=self::CAVALRY[(int)$this->user['tribe']];
-        if ($role==='raider' && $v->unitarray["u$cavalry"]>=10) $unit=$cavalry;
+        if ($role==='raider' && $v->unitarray["u$cavalry"]>=12) $unit=$cavalry;
         $slot=(($unit-1)%10)+1;
         $qty=intdiv((int)$v->unitarray["u$unit"],$role==='defender' && $this->grudges ? 4 : 2);
+        if ($role==='raider' && $unit===$cavalry) $qty=(int)$v->unitarray["u$unit"]-4;
         if ($role==='defender' && $this->user['role']==='defender') {
             // Keep a standing guard; under an incoming attack, hold the entire garrison.
             $qty=min($qty,(int)$v->unitarray["u$unit"]-8);
@@ -524,12 +541,29 @@ final class BotTasks
         }
         if ($qty<5) return null;
         if ($role==='raider') {
-            $tile=$this->raidTarget($near,$distance);
-            $type=4;
+            if ($qty<($unit===$cavalry?8:10)) return null;
+            $scout=BotRaidIntel::SCOUTS[(int)$this->user['tribe']];
+            $available=(int)$v->unitarray["u$scout"];
+            $tile=$this->raidTarget($near,$distance,$qty,$available>0);
+            if (!$tile) return null;
+            $type=$tile['mission'];
+            if ($type===1) {
+                $unit=$scout;
+                $slot=(($unit-1)%10)+1;
+                $qty=min(3,$available);
+            }
         } else {
             $alliance=(int)$this->user['alliance'];
             if (!$alliance) return null;
             $tile=$sql->query("SELECT w.id FROM {$p}wdata w JOIN {$p}vdata v ON v.wref=w.id JOIN {$p}users u ON u.id=v.owner WHERE $near AND w.id<>$wid AND u.alliance=$alliance AND EXISTS (SELECT 1 FROM {$p}movement m JOIN {$p}attacks a ON a.id=m.ref WHERE m.`to`=w.id AND m.proc=0 AND m.sort_type=3 AND a.attack_type IN (3,4)) ORDER BY $distance LIMIT 1")->fetch_row();
+            if (!$tile && $this->user['role']==='defender' && $this->alerts) {
+                $villages=implode(',',array_map('intval',array_column($this->alerts,'village')));
+                $tile=$sql->query("SELECT w.id FROM {$p}wdata w WHERE $near AND w.id IN ($villages)
+                    AND NOT EXISTS (SELECT 1 FROM {$p}enforcement e WHERE e.vref=w.id AND e.`from`=$wid)
+                    AND NOT EXISTS (SELECT 1 FROM {$p}movement m JOIN {$p}attacks a ON a.id=m.ref
+                        WHERE m.`to`=w.id AND m.proc=0 AND m.sort_type=3 AND a.attack_type=2)
+                    ORDER BY $distance LIMIT 1")->fetch_row();
+            }
             $type=2;
         }
         if (!$tile) return null;
@@ -561,12 +595,14 @@ final class BotTasks
         $duration=$units->getWalkingTroopsTime($wid,$to,$this->user['id'],$this->user['tribe'],$walking,1,'u');
         $duration=$this->db->getArtifactsValueInfluence($this->user['id'],$wid,2,$duration);
         $ab=$v->abarray;
-        $ref=$this->db->addAttack($wid,...[...array_values($army),$type,$targets['ctar1'],$targets['ctar2'],0,...array_map(fn($i)=>(int)$ab["b$i"],range(1,8))]);
+        $ref=$this->db->addAttack($wid,...[...array_values($army),$type,$targets['ctar1'],$targets['ctar2'],$type===1?1:0,...array_map(fn($i)=>(int)$ab["b$i"],range(1,8))]);
         $this->db->modifyUnit($wid,$ids,$amounts,array_fill(0,count($ids),0));
         $this->db->addMovement(3,$wid,$to,$ref,time(),time()+$duration);
         if ($villageTarget && $this->db->hasBeginnerProtection($wid)) {
             $this->db->updateUserField($this->user['id'],'protect',0,1);
         }
+        if ($type===1) return "派出{$qty}名侦察兵侦察{$tile[1]}，目标 $to";
+        if (!empty($tile['allyHelp'])) return "协助盟友反击玩家 #{$tile[2]}，目标 $to".($type===3?'（强攻）':'（掠夺）');
         if ($type===3) return "依据战报强攻村庄 $to：护卫 $qty，冲撞车 {$army[7]}，投石车 {$army[8]}";
         return ($type===4?(isset($tile[2])?'反击玩家 #'.$tile[2].'，前往':'前往').$tile[1].'掠夺':'增援遭到攻击的盟村')."：{$qty}名".($slot===1?'步兵':'骑兵')."，目标 $to";
     }
@@ -586,6 +622,9 @@ final class BotTasks
         };
         $memory=BotDiplomacy::attackMemory($this->db->dblink,(int)$this->user['id']);
         $this->grudges=array_filter($memory,fn($entry)=>$entry['repeated']);
+        if (in_array($role,['raider','defender'],true)) {
+            $this->alerts=BotRaidIntel::allyAlerts($this->db->dblink,(int)$this->user['alliance'],(int)$this->user['id']);
+        }
         $result=null;
         if ($this->v->capital && $stage>=2) {
             $result=BotDiplomacy::act($this->db,$this->user,(int)$this->b->getTypeLevel(18));
@@ -624,7 +663,7 @@ final class BotTasks
         });
     }
 
-    private const CAVALRY = [1=>5,2=>15,3=>24,6=>54,7=>64,8=>75,9=>85];
+    private const CAVALRY = [1=>5,2=>15,3=>24,6=>54,7=>65,8=>75,9=>85];
 
     private function canDevelopSiege(string $role,int $stage): bool
     {
@@ -872,6 +911,8 @@ final class BotTasks
                 if ($result=$this->researchOrTrain(($tribe-1)*10+$slot,3,$name,$constructionFund)) return $result;
             }
         }
+        if ($phase===1 && $role==='raider' && $this->raidMask && $v->getProd('crop')>=2
+            && ($result=$this->researchOrTrain(BotRaidIntel::SCOUTS[$tribe],3,'侦察兵',$constructionFund))) return $result;
         if (($phase!==2 || !$job) && $role==='raider' && $this->b->getTypeLevel(16)>0 &&
             ($result=$this->march('raider',$infantry))) return $result;
         if ($result=$this->firstHero($role,$stage,$phase,$plan,$infantry,$reserve)) return $result;
