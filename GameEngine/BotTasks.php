@@ -915,6 +915,13 @@ final class BotTasks
             && ($result=$this->researchOrTrain(BotRaidIntel::SCOUTS[$tribe],3,'侦察兵',$constructionFund))) return $result;
         if (($phase!==2 || !$job) && $role==='raider' && $this->b->getTypeLevel(16)>0 &&
             ($result=$this->march('raider',$infantry))) return $result;
+        // Rebuild a minimum expedition on one military turn per cycle.
+        // The raider's protected construction budget still takes precedence.
+        if ($role==='raider' && $phase===0 && $this->raidMask && $ready && $v->getProd('crop')>=2
+            && $v->unitarray["u$infantry"]<20 && $v->unitarray['u'.self::CAVALRY[$tribe]]<12
+            && ($result=$this->train($infantry,20,'积累掠夺兵力',$constructionFund))) {
+            return $this->restockAfterSpend($result,$reserve,$role);
+        }
         if ($result=$this->firstHero($role,$stage,$phase,$plan,$infantry,$reserve)) return $result;
         if ($phase!==2 || !$job) {
             $settlers=$tribe*10;
