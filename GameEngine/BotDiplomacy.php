@@ -1,6 +1,9 @@
 <?php
 final class BotDiplomacy
 {
+    private const FOUND_TRUST = 4;
+    private const JOIN_TRUST = 2;
+
     // Interpret only reports delivered to this account. Outgoing transfer and
     // reinforcement copies identify the actor as the sender and are skipped.
     public static function contacts(mysqli $sql, int $uid): array
@@ -73,7 +76,7 @@ final class BotDiplomacy
             $member=(int)$row['member']; $peer=(int)$row['candidate'];
             if (($contacts[$peer]['attack']??0) || $db->getInvitation2($peer,$aid)) continue;
             $c=self::contacts($sql,$member)[$peer]??null;
-            if (!$c || $c['attack'] || $c['score']<4) continue;
+            if (!$c || $c['attack'] || $c['score']<self::JOIN_TRUST) continue;
             $db->sendInvitation($peer,$aid,$leader);
             $invite=$sql->insert_id;
             $sql->execute_query("UPDATE {$p}bot_referrals SET invitation=? WHERE alliance=? AND member=? AND candidate=?",
@@ -105,15 +108,27 @@ final class BotDiplomacy
                     $db->removeInvitation($inv['id']);
                     return '拒绝联盟邀请：'.self::reason($c);
                 }
-                $via=($sponsor['score']??0)>($c['score']??0);
+                if (!$embassy || $trust($inv)<self::JOIN_TRUST) continue;
+                // Both scores must belong to the same pair. Recheck both
+                // directions when the invite is accepted, even for old invites.
+                $senderBack=self::contacts($sql,(int)$inv['sender'])[$uid]??null;
+                $sponsorBack=$inv['sponsor'] ? (self::contacts($sql,(int)$inv['sponsor'])[$uid]??null) : null;
+                if (($senderBack['attack']??0) || ($sponsorBack['attack']??0)) {
+                    $db->removeInvitation($inv['id']);
+                    return '拒绝联盟邀请：近7天曾攻击邀请人或推荐人';
+                }
+                $direct=min($c['score']??0,$senderBack['score']??0);
+                $referred=min($sponsor['score']??0,$sponsorBack['score']??0);
+                if (max($direct,$referred)<self::JOIN_TRUST) continue;
+                $via=$referred>$direct;
                 if ($via) $c=$sponsor;
-                if (($c['score']??0)<4 || !$embassy) continue;
                 $ally=$sql->execute_query("SELECT id,tag,`max` FROM {$p}alidata WHERE id=? FOR UPDATE",[$inv['alliance']])->fetch_assoc();
                 if (!$ally || $db->countAllianceMembers($ally['id'],false)>=$ally['max']) continue;
                 $aid=(int)$ally['id'];
                 $db->updateUserField($uid,'alliance',$aid,1);
                 $db->updateUserField($uid,'alliance_joined',time(),1);
-                $db->removeInvitation($inv['id']);
+                // Release outstanding invitations from competing alliances.
+                $sql->execute_query("DELETE FROM {$p}ali_invite WHERE uid=? AND accept=0",[$uid]);
                 $db->createAlliPermissions($uid,$aid,'',0,0,0,0,0,0,0,0);
                 $db->procAllyPop($aid);
                 $db->insertAlliNotice($aid,"成员 #$uid 接受邀请加入联盟");
@@ -128,7 +143,7 @@ final class BotDiplomacy
             if ($isLeader && ($action=self::inviteReferral($db,$aid,$uid,$contacts))) return $action;
         }
         foreach ($contacts as $peer=>$c) {
-            if ($c['score']<4 || $c['attack']) continue;
+            if ($c['score']<($aid ? self::JOIN_TRUST : self::FOUND_TRUST) || $c['attack']) continue;
             $candidate=$sql->execute_query("SELECT u.username FROM {$p}users u JOIN {$p}bot_players b ON b.uid=u.id WHERE u.id=? AND u.access=? AND u.alliance=0 AND b.active=1",[$peer,USER])->fetch_row();
             if (!$candidate) continue;
             if (!$aid) {

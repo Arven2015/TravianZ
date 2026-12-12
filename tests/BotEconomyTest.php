@@ -413,9 +413,7 @@ echo "Siege research, workshop training, report decisions, target mask and army 
 
 matureVillage(211,[15=>5,18=>1,17=>1]);
 $db->query('DELETE FROM eco_ndata WHERE uid IN (102,103,111)');
-foreach ([[111,102],[111,102],[102,111]] as [$from,$to]) {
-    $database->addNotice($to,0,0,10,'Delivery',"$from,1,100,0,0,0");
-}
+$database->addNotice(102,0,0,10,'Delivery','111,1,100,0,0,0');
 check(str_contains(runTurn(202),'向盟主推荐 #111'),'Ordinary member failed to recommend trusted candidate');
 check(!one('SELECT id FROM eco_ali_invite WHERE uid=111'),'Member sent an invitation directly');
 runTurn(202);
@@ -424,11 +422,25 @@ check(str_contains(runTurn(203),'采纳成员 #102'),'Leader ignored the referra
 $inv=one('SELECT i.sender,r.member FROM eco_ali_invite i JOIN eco_bot_referrals r ON r.invitation=i.id WHERE i.uid=111');
 check((int)$inv['sender']===103 && (int)$inv['member']===102,'Invitation attribution lost');
 runTurn(211);
-check((int)one('SELECT alliance FROM eco_users WHERE id=111')['alliance']===0,'Two trust points bypassed threshold');
+check((int)one('SELECT alliance FROM eco_users WHERE id=111')['alliance']===0,'One-sided referral bypassed mutual trust');
 $database->addNotice(111,0,0,10,'Delivery','102,1,100,0,0,0');
 check(str_contains(runTurn(211),'信任推荐人 #102'),'Candidate failed to join via trusted member');
 check((int)one('SELECT COUNT(*) n FROM eco_users WHERE alliance='.(int)$allies['aid'])['n']===3,'Missing third member');
-echo "Member referral, leader invitation, unchanged threshold and third member verified\n";
+echo "Two-point referral and mutual acceptance verified\n";
+
+matureVillage(212,[15=>5,18=>3,17=>1]);
+$db->query("DELETE FROM eco_ndata WHERE uid=112");
+$database->addNotice(112,0,0,10,'Delivery','110,1,100,0,0,0');
+runTurn(212);
+check(!one('SELECT id FROM eco_alidata WHERE leader=112'),'Two points allowed founding');
+$database->addNotice(103,0,0,10,'Delivery','112,1,100,0,0,0');
+check(str_contains(runTurn(203),'邀请Player112'),'Two points did not allow direct invitation');
+$db->query("DELETE FROM eco_ndata WHERE uid=103");
+$database->addNotice(112,0,0,10,'Delivery','103,1,100,0,0,0');
+runTurn(212);
+check((int)one('SELECT alliance FROM eco_users WHERE id=112')['alliance']===0,'Expired reverse trust ignored');
+$database->addNotice(103,0,0,10,'Delivery','112,1,100,0,0,0');
+check(str_contains(runTurn(212),'加入联盟'),'Direct mutual invitation failed');
 
 matureVillage(204,$common+[19=>2]);
 $db->query("UPDATE eco_units SET u11=0,u15=0 WHERE vref=204");
