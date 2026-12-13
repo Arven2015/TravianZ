@@ -251,7 +251,7 @@ class Battle {
 	Function to Simulation
 	*****************************************/
 
-	private function simulate($post) {
+	public function simulate($post) {
 
     /******************************************************************
      * INPUT PARSING (Phase 3)

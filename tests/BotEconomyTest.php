@@ -385,12 +385,21 @@ foreach ([17,18] as $engine) {
     $db->query("DELETE FROM eco_training WHERE vref=204");
     $db->query("UPDATE eco_units SET u$engine=3 WHERE vref=204");
 }
+function scoutFixture(int $guards,int $stock=1000): void {
+    global $database;
+    $report=[104,204,2,...array_fill(0,25,0),106,206,'Target','','','',2,$guards,...array_fill(0,210,0)];
+    $database->addNotice(104,206,0,18,'Scout',implode(',',$report).',<img class="r1">'.$stock.'<img class="r2">0<img class="r3">0<img class="r4">0');
+}
+scoutFixture(0);
 foreach ([[null,0,1,4],[2,900,1,4],[6,0,1,0],[2,0,0,0],[2,0,1,3]] as [$loss,$loot,$enabled,$type]) {
     if ($loss!==null) {
         $report=[104,204,2,10,...array_fill(0,9,0),$loss,...array_fill(0,9,0),$loot,0,0,0,1000,106,206,'Village 206'];
         $database->addNotice(104,206,0,2,'Fixture',implode(',',$report));
     }
-    if ($type===3) $db->query("UPDATE eco_ndata SET time=UNIX_TIMESTAMP()-22000 WHERE uid=104 AND toWref=206");
+    if ($type===3) {
+        $db->query("UPDATE eco_ndata SET time=UNIX_TIMESTAMP()-22000 WHERE uid=104 AND toWref=206");
+        scoutFixture(0,0);
+    }
     $db->query("UPDATE eco_bot_settings SET siege_enabled=$enabled");
     $db->query("UPDATE eco_units SET u11=24,u15=0,u17=3,u18=3 WHERE vref=204");
     $db->query("UPDATE eco_bot_turns SET turn_phase=2 WHERE wid=204");
@@ -403,7 +412,7 @@ foreach ([[null,0,1,4],[2,900,1,4],[6,0,1,0],[2,0,0,0],[2,0,1,3]] as [$loss,$loo
     $machines=$type===3 ? 3 : 0;
     check((int)$attack['t7']===$machines && (int)$attack['t8']===$machines && (int)$attack['ctar1']===($machines?19:0),'Invalid siege loadout or target');
     $home=one('SELECT u11,u17,u18 FROM eco_units WHERE vref=204');
-    check((int)$home['u11']===12 && (int)$home['u17']===3-$machines && (int)$home['u18']===3-$machines,'Incorrect garrison debit');
+    check((int)$home['u11']===24-(int)$attack['t1'] && (int)$home['u11']>=8 && (int)$home['u17']===3-$machines && (int)$home['u18']===3-$machines,'Incorrect garrison debit');
 }
 $db->query("DELETE FROM eco_ndata WHERE uid=104");
 $db->query("UPDATE eco_bot_settings SET siege_enabled=0");
@@ -412,12 +421,14 @@ foreach ([[12,0,null],[24,1,null],[24,0,30],[24,4,2]] as [$homeCount,$expected,$
     $db->query("UPDATE eco_bot_turns SET turn_phase=2 WHERE wid=204");
     $db->query("UPDATE eco_movement SET proc=1 WHERE `from`=204");
     if ($guards!==null) {
-        $report=[104,204,2,...array_fill(0,25,0),106,206,'Target','','','',2,$guards,...array_fill(0,210,0)];
-        $database->addNotice(104,206,0,18,'Scout',implode(',',$report));
+        scoutFixture($guards);
     }
     $msg=runTurn(204);
     $a=one("SELECT a.* FROM eco_movement m JOIN eco_attacks a ON a.id=m.ref WHERE m.proc=0 AND m.sort_type=3 AND m.`from`=204");
     check((int)($a['attack_type']??0)===$expected,"Unexpected scout decision: $msg");
+    if ($guards!==null) check(str_contains($msg,'模拟') && str_contains($msg,'补兵费'),"Missing forecast: $msg");
+    if ($guards===30) check(str_contains($msg,'暂缓'),'Unfavorable forecast was not explained');
+    if ($guards===2) check((int)$a['t1']>=10 && (int)$a['t1']<=16,'Simulated army exceeded its limit');
     if ($expected===1) check((int)$a['t4']===3 && !$a['t1'] && $a['spy']==1,'Wrong scout payload');
 }
 echo "Small force held, scout dispatched and defender count evaluated\n";
@@ -522,6 +533,7 @@ $db->query("UPDATE eco_bot_turns SET turn_phase=2 WHERE wid IN (203,204)");
 $db->query("UPDATE eco_bot_settings SET raid_mask=1,siege_enabled=0");
 for ($i=0;$i<2;$i++) $database->addNotice(102,202,0,5,'Raid','106,206,2');
 check(str_contains(runTurn(203),'增援'),'Repeated attacks did not trigger allied reinforcement');
+scoutFixture(0);
 check(str_contains(runTurn(204),'协助盟友反击玩家 #106'),'Repeated attacks did not trigger allied response');
 $db->query("UPDATE eco_movement SET proc=1");
 $db->query("UPDATE eco_units SET u11=24 WHERE vref=204");

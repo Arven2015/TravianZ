@@ -1,5 +1,7 @@
 <?php
 require_once __DIR__.'/BotRaidIntel.php';
+require_once __DIR__.'/BotForecast.php';
+
 
 /**
  * Decisions are evaluated inside one locked village turn. Costs, construction
@@ -10,6 +12,7 @@ final class BotTasks
     private const RES = ['wood','clay','iron','crop'];
     private const RES_LABEL = ['wood'=>'木材','clay'=>'黏土','iron'=>'铁','crop'=>'粮食'];
 
+    private string $forecast='';
     private array $alerts=[];
     private array $grudges=[]; // attacker IDs, strongest evidence first
 
@@ -440,7 +443,7 @@ final class BotTasks
 
     /** Choose an ordinary village or its occupied oasis using the same player
      * protection checks as the rally point. Unowned oases remain an alternative. */
-    private function raidTarget(string $near, string $distance,int $strength,bool $hasScout): ?array
+    private function raidTarget(string $near, string $distance,bool $hasScout): ?array
     {
         global $units;
         $p=TB_PREFIX; $sql=$this->db->dblink;
@@ -454,17 +457,18 @@ final class BotTasks
                 WHERE $near AND o.owner=2 AND o.conqured=0 ORDER BY $distance,w.id";
             foreach ($sql->query($neutral) as $row) {
                 $id=(int)$row['id'];
-                $mission=BotRaidIntel::mission($history[$id]??[],2,$strength,$hasScout);
+                $mission=BotRaidIntel::mission($history[$id]??[],2,$hasScout);
                 if (!$mission) continue;
-                $oasis=[$id,'无主绿洲','mission'=>$mission];
+                $oasis=[$id,'无主绿洲','mission'=>$mission,'owner'=>2,'population'=>0,
+                    'report'=>$history[$id]['scout']??null];
                 break;
             }
         }
         $preferOasis=$oasis && ($oasis['mission']===4 || random_int(0,1)===0);
         if ($this->raidMask & (BotPopulation::HUMAN_VILLAGE | BotPopulation::BOT_VILLAGE | BotPopulation::OWNED_OASIS)) {
-            $nearby="SELECT w.id,v.wref AS home,v.owner,0 AS oasis,$distance AS dist
+            $nearby="SELECT w.id,v.wref AS home,v.owner,v.pop,0 AS oasis,$distance AS dist
                 FROM {$p}wdata w JOIN {$p}vdata v ON v.wref=w.id WHERE $near
-                UNION ALL SELECT w.id,v.wref,v.owner,1,$distance
+                UNION ALL SELECT w.id,v.wref,v.owner,v.pop,1,$distance
                 FROM {$p}wdata w JOIN {$p}odata o ON o.wref=w.id
                 JOIN {$p}vdata v ON v.wref=o.conqured AND v.owner=o.owner WHERE $near";
             $candidates=$sql->execute_query("SELECT t.*,bp.uid AS bot_uid FROM ($nearby) t JOIN {$p}users u ON u.id=t.owner
@@ -478,14 +482,17 @@ final class BotTasks
             foreach ($candidates as $t) {
                 $allyHelp=in_array((int)$t['owner'],$alliedEnemies);
                 $enemy=$allyHelp || isset($this->grudges[(int)$t['owner']]);
-                $mission=BotRaidIntel::mission($history[$t['id']]??[],(int)$t['owner'],$strength,$hasScout);
+                $mission=BotRaidIntel::mission($history[$t['id']]??[],(int)$t['owner'],$hasScout);
                 if (!$mission || (!$enemy && $mission===1 && ($preferOasis || $fallback))) continue;
                 $category=$t['oasis'] ? BotPopulation::OWNED_OASIS
                     : ($t['bot_uid']===null ? BotPopulation::HUMAN_VILLAGE : BotPopulation::BOT_VILLAGE);
                 if (!($this->raidMask & $category)) continue;
                 $info=null;
                 if ($units->validateTargetPlayer((int)$t['home'],false,$info,$mission)!=='') continue;
-                $target=[0=>(int)$t['id'],1=>BotPopulation::RAID_TARGETS[$category], 'mission'=>$mission,'allyHelp'=>$allyHelp,'category'=>$category, 'owner'=>(int)$t['owner']];
+                $recent=$history[$t['id']]??[];
+                $report=$recent['scout']??null;
+                if (!$report || $report['owner']!=(int)$t['owner']) $report=$recent['battle']??null;
+                $target=['population'=>(int)$t['pop'],'report'=>$report,0=>(int)$t['id'],1=>BotPopulation::RAID_TARGETS[$category], 'mission'=>$mission,'allyHelp'=>$allyHelp,'category'=>$category, 'owner'=>(int)$t['owner']];
                 if ($enemy) return [...$target,(int)$t['owner']];
                 if ($mission===4 && !$this->grudges && !$alliedEnemies && !$preferOasis) return $target;
                 if ($preferOasis && $oasis['mission']===4) continue;
@@ -544,8 +551,11 @@ final class BotTasks
             if ($qty<($unit===$cavalry?8:10)) return null;
             $scout=BotRaidIntel::SCOUTS[(int)$this->user['tribe']];
             $available=(int)$v->unitarray["u$scout"];
-            $tile=$this->raidTarget($near,$distance,$qty,$available>0);
-            if (!$tile) return null;
+            $tile=$this->raidTarget($near,$distance,$available>0);
+            if (!$tile) {
+                if (!$available && $this->raidMask) $this->forecast='缺少可用战报或侦察兵，暂缓出兵';
+                return null;
+            }
             $type=$tile['mission'];
             if ($type===1) {
                 $unit=$scout;
@@ -580,10 +590,21 @@ final class BotTasks
             if ($units->validateTargetPlayer($to,false,$info,3)==='') {
                 $type=3;
                 foreach ([7,8] as $i) $army[$i]=min(3,(int)$v->unitarray['u'.($base+$i)]);
-                if ($army[8]) {
-                    $targets['ctar1']=$this->b->getTypeLevel(16)>=10 ? 19 : 10;
-                    $units->resolveCatapultTargets($targets,['to_vid'=>$to,'u8'=>$army[8]]);
-                }
+            }
+        }
+        if ($type===3 || $type===4) {
+            $intel=BotRaidIntel::forces($tile['report']);
+            if (!$intel) return null;
+            $choice=BotForecast::choose($intel,$this->user,$v,$slot,$army,
+                isset($this->grudges[$tile['owner']]),$tile['population']);
+            $this->forecast=(isset($choice['army'])?'':"目标 {$to}，").$choice['note'];
+            if (!isset($choice['army'])) return null;
+            $army=$choice['army'];
+            $qty=$army[$slot];
+            $type=$choice['type'];
+            if ($army[8]) {
+                $targets['ctar1']=$this->b->getTypeLevel(16)>=10 ? 19 : 10;
+                $units->resolveCatapultTargets($targets,['to_vid'=>$to,'u8'=>$army[8]]);
             }
         }
         $walking=[]; $ids=[]; $amounts=[];
@@ -603,7 +624,7 @@ final class BotTasks
         }
         if ($type===1) return "派出{$qty}名侦察兵侦察{$tile[1]}，目标 $to";
         if (!empty($tile['allyHelp'])) return "协助盟友反击玩家 #{$tile[2]}，目标 $to".($type===3?'（强攻）':'（掠夺）');
-        if ($type===3) return "依据战报强攻村庄 $to：护卫 $qty，冲撞车 {$army[7]}，投石车 {$army[8]}";
+        if ($type===3) return "依据战报强攻村庄 {$to}：护卫 {$qty}，冲撞车 {$army[7]}，投石车 {$army[8]}";
         return ($type===4?(isset($tile[2])?'反击玩家 #'.$tile[2].'，前往':'前往').$tile[1].'掠夺':'增援遭到攻击的盟村')."：{$qty}名".($slot===1?'步兵':'骑兵')."，目标 $to";
     }
 
@@ -630,6 +651,7 @@ final class BotTasks
             $result=BotDiplomacy::act($this->db,$this->user,(int)$this->b->getTypeLevel(18));
         }
         $result??=$this->villageDecision($role,$stage,$phase);
+        if ($this->forecast) $result.="；".$this->forecast;
         if ($memory) {
             $peer=array_key_first($memory);
             $name=$this->db->getUserField($peer,'username',0) ?: "#$peer";
@@ -639,7 +661,8 @@ final class BotTasks
                 'raider'=>'优先合法反击目标','settler'=>'选址避开仇家村庄'
             }.'）' : '，保持警戒）';
         }
-        return "【{$label}｜{$longTerm}】{$result}";
+        preg_match('/^.{0,240}/us',"【{$label}｜{$longTerm}】{$result}",$line);
+        return $line[0];
     }
 
     private function advancedGoals(string $role,int $stage,int $wall,int $residence): array
@@ -818,6 +841,20 @@ final class BotTasks
         $ready = $role==='settler' ? $this->b->getTypeLevel($residence)>=10 : $this->b->getTypeLevel(19)>=1;
         $recruit = $ready && $goal && $v->unitarray["u$unit"]<$goal ? $GLOBALS["u$unit"] : [];
         $goals = $this->priorities($role,$stage,$wall,$residence);
+        $scout=BotRaidIntel::SCOUTS[$tribe];
+        $needsIntel=$role==='raider' && $this->raidMask && !$v->unitarray["u$scout"]
+            && ($v->unitarray["u$infantry"]>=20 || $v->unitarray['u'.self::CAVALRY[$tribe]]>=12);
+        if ($needsIntel) {
+            $prerequisites=[[19,3],[22,1]];
+            if (in_array($scout,$GLOBALS['unitsbytype']['cavalry'],true)) {
+                $prerequisites=array_merge($prerequisites,[[22,5],[12,3],[20,1]]);
+            } elseif ($tribe===8) {
+                $prerequisites=array_merge($prerequisites,[[22,3],[12,1]]);
+            } else {
+                $prerequisites[]=[15,5];
+            }
+
+        }
         // A new mansion is funded together with the first hero project.
         if (!$this->b->getTypeLevel(37)) {
             $goals=array_filter($goals,fn($g)=>$g[0]!==37);
@@ -921,6 +958,32 @@ final class BotTasks
             && $v->unitarray["u$infantry"]<20 && $v->unitarray['u'.self::CAVALRY[$tribe]]<12
             && ($result=$this->train($infantry,20,'积累掠夺兵力',$constructionFund))) {
             return $this->restockAfterSpend($result,$reserve,$role);
+        }
+        if ($needsIntel && !$v->researching && $v->getProd('crop')>=2) {
+            global $technology;
+            if (!$technology->meetRRequirement($scout)) {
+                // Advance the first legal prerequisite with surplus funds.
+                $path=$this->buildingPlan($prerequisites);
+                if ($phase!==2 && $path && ($step=$this->affordableJob($path,$constructionFund))) {
+                    return $this->queueBuilding($step).'（准备侦察）';
+                }
+            } elseif (!$technology->getTech($scout)) {
+                $research=$GLOBALS['r'.$scout];
+                if (max($research['wood'],$research['clay'],$research['iron'])<=$v->maxstore
+                    && $research['crop']<=$v->maxcrop) {
+                    if ($result=$this->researchOrTrain($scout,3,'侦察兵',$constructionFund)) return $result;
+                    // Retain one upgrade whenever it fits alongside research.
+                    $fits=true;
+                    foreach (self::RES as $r) {
+                        $target=$research[$r]+($constructionFund[$r]??0);
+                        if ($target>($r==='crop'?$v->maxcrop:$v->maxstore)) $fits=false;
+                    }
+                    if (!$fits && $job) return $this->queueBuilding($job);
+                    if ($step=$this->affordableJob($plan,$research)) return $this->queueBuilding($step);
+                    foreach (self::RES as $r) $reserve[$r]=max($reserve[$r],$research[$r]);
+                    return $this->tradeForPlan($reserve,false) ?? '为侦察兵研发储备资源';
+                }
+            }
         }
         if ($result=$this->firstHero($role,$stage,$phase,$plan,$infantry,$reserve)) return $result;
         if ($phase!==2 || !$job) {

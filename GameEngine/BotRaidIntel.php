@@ -39,19 +39,36 @@ final class BotRaidIntel
 
     // The report contains ten groups (own troops and nine reinforcement
     // tribes), each with a tribe marker, ten sent counts and ten losses.
-    private static function defenders(array $f): ?int
+    public static function forces(array $report): ?array
     {
+        $f=$report['fields'];
         if (count($f)<245 || array_slice($f,31,3)!==['','','']) return null;
-        $total=0;
-        for ($i=35;$i<245;$i+=21) {
-            $counts=array_slice($f,$i,10);
-            if (count(array_filter($counts,'ctype_digit'))!==10) return null;
-            $total+=array_sum($counts);
+        $tribe=(int)$f[34];
+        if ($tribe<1 || $tribe>9) return null;
+        $forces=[];
+        for ($group=0;$group<=9;$group++) {
+            $offset=35+21*$group;
+            $base=(($group ?: $tribe)-1)*10;
+            for ($slot=1;$slot<=10;$slot++) {
+                $value=$f[$offset+$slot-1];
+                if (!ctype_digit($value)) return null;
+                $id=$base+$slot;
+                $forces[$id]=($forces[$id]??0)+(int)$value;
+            }
         }
-        return $total;
+        $tail=$f[245]??'';
+        $stock=null;
+        if (preg_match_all('~<img class="r[1-4]"[^>]*>\s*(\d+)~',$tail,$values)===4) {
+            $stock=array_sum($values[1]);
+        }
+        $wall=null;
+        if (preg_match('~g(?:31|32|33|42|43|47|50)Icon[.]gif[^>]*>[^<]*<b>([0-9]+)</b>~',$tail,$match)) {
+            $wall=(int)$match[1];
+        }
+        return ['tribe'=>$tribe,'units'=>array_filter($forces),'stock'=>$stock,'wall'=>$wall];
     }
 
-    public static function mission(array $history,int $owner,int $strength,bool $hasScout): int
+    public static function mission(array $history,int $owner,bool $hasScout): int
     {
         $battle=$history['battle']??null;
         $scout=$history['scout']??null;
@@ -67,11 +84,12 @@ final class BotRaidIntel
         }
         if ($scout && $scout['owner']===$owner && time()-$scout['time']<21600) {
             if ($scout['kind']===19) return 0;
-            $guards=self::defenders($scout['fields']);
-            return $guards!==null && $guards*2<=$strength ? 4 : 0;
+            return self::forces($scout)!==null ? 4 : 0;
         }
         if ($hasScout) return 1;
-        // Unscouted wildlife wiped out every early expedition.
-        return $owner===2 ? 0 : 4;
+        // A recent visible battle can substitute for scouts during the opening.
+        if ($scout && $scout['owner']===$owner) return 0;
+        return $owner!==2 && $battle && $battle['owner']===$owner && time()-$battle['time']<21600
+            && self::forces($battle)!==null ? 4 : 0;
     }
 }
