@@ -452,6 +452,11 @@ final class BotTasks
         $history=BotRaidIntel::reports($sql,$uid,(int)$this->v->wid);
         $alliedEnemies=array_column($this->alerts,'attacker');
         $oasis=null;
+        $alertIds=implode(',',array_map('intval',$alliedEnemies)) ?: '0';
+        $width=2*WORLD_MAX+1;
+        $x=(int)$this->v->coor['x']; $y=(int)$this->v->coor['y'];
+        $distance="POW(LEAST(ABS(w.x-($x)),$width-ABS(w.x-($x))),2)+POW(LEAST(ABS(w.y-($y)),$width-ABS(w.y-($y))),2)";
+
         if ($this->raidMask & BotPopulation::FREE_OASIS) {
             $neutral="SELECT w.id FROM {$p}wdata w JOIN {$p}odata o ON o.wref=w.id
                 WHERE $near AND o.owner=2 AND o.conqured=0 ORDER BY $distance,w.id";
@@ -467,7 +472,7 @@ final class BotTasks
         $preferOasis=$oasis && ($oasis['mission']===4 || random_int(0,1)===0);
         if ($this->raidMask & (BotPopulation::HUMAN_VILLAGE | BotPopulation::BOT_VILLAGE | BotPopulation::OWNED_OASIS)) {
             $nearby="SELECT w.id,v.wref AS home,v.owner,v.pop,0 AS oasis,$distance AS dist
-                FROM {$p}wdata w JOIN {$p}vdata v ON v.wref=w.id WHERE $near
+                FROM {$p}wdata w JOIN {$p}vdata v ON v.wref=w.id WHERE ($near) OR v.owner IN ($alertIds)
                 UNION ALL SELECT w.id,v.wref,v.owner,v.pop,1,$distance
                 FROM {$p}wdata w JOIN {$p}odata o ON o.wref=w.id
                 JOIN {$p}vdata v ON v.wref=o.conqured AND v.owner=o.owner WHERE $near";
@@ -477,7 +482,7 @@ final class BotTasks
                 AND (u.alliance=0 OR u.alliance<>?)
                 AND NOT EXISTS (SELECT 1 FROM {$p}diplomacy d WHERE d.accepted=1 AND d.type IN (1,2)
                     AND ((d.alli1=? AND d.alli2=u.alliance) OR (d.alli2=? AND d.alli1=u.alliance)))
-                ORDER BY t.dist,t.id",[$uid,USER,$alliance,$alliance,$alliance]);
+                ORDER BY (t.owner IN ($alertIds)) DESC,t.dist,t.id",[$uid,USER,$alliance,$alliance,$alliance]);
             $fallback=null;
             foreach ($candidates as $t) {
                 $allyHelp=in_array((int)$t['owner'],$alliedEnemies);
@@ -502,6 +507,35 @@ final class BotTasks
             if ($fallback) return $fallback;
         }
         return $oasis;
+    }
+
+    private function reinforcementTarget(int $slot,int $qty): ?array
+    {
+        global $units;
+        $wid=(int)$this->v->wid; $p=TB_PREFIX;
+        $alerts=$this->user['role']==='defender' ? array_column($this->alerts,'village') : [];
+        $alertIds=implode(',',array_map('intval',$alerts)) ?: '0';
+        $rows=$this->db->dblink->execute_query("SELECT v.wref,
+            (SELECT MAX(m.endtime) FROM {$p}movement m JOIN {$p}attacks a ON a.id=m.ref
+                WHERE m.`to`=v.wref AND m.proc=0 AND m.sort_type=3 AND a.attack_type IN (3,4)) deadline
+            FROM {$p}vdata v JOIN {$p}users u ON u.id=v.owner
+            WHERE u.alliance=? AND v.wref<>?
+            AND NOT EXISTS (SELECT 1 FROM {$p}enforcement e WHERE e.vref=v.wref AND e.`from`=?)
+            AND (SELECT COUNT(*) FROM {$p}enforcement e WHERE e.vref=v.wref AND e.`from`>0)<2
+            AND NOT EXISTS (SELECT 1 FROM {$p}movement m JOIN {$p}attacks a ON a.id=m.ref
+                WHERE m.`to`=v.wref AND m.proc=0 AND m.sort_type=3 AND a.attack_type=2)
+            HAVING deadline IS NOT NULL OR v.wref IN ($alertIds)",[$this->user['alliance'],$wid,$wid]);
+        $best=null;
+        foreach ($rows as $row) {
+            $to=(int)$row['wref'];
+            $duration=$units->getWalkingTroopsTime($wid,$to,$this->user['id'],$this->user['tribe'],["u$slot"=>$qty],1,'u');
+            $duration=$this->db->getArtifactsValueInfluence($this->user['id'],$wid,2,$duration);
+            $onTime=time()+$duration<(int)$row['deadline'];
+            if (!$onTime && (!in_array($to,$alerts) || $duration>6*3600)) continue;
+            $rank=[!$onTime,$duration];
+            if (!$best || $rank<$best['rank']) $best=[0=>$to,'rank'=>$rank,'preventive'=>!$onTime];
+        }
+        return $best;
     }
 
     private function march(string $role,int $unit): ?string
@@ -565,15 +599,7 @@ final class BotTasks
         } else {
             $alliance=(int)$this->user['alliance'];
             if (!$alliance) return null;
-            $tile=$sql->query("SELECT w.id FROM {$p}wdata w JOIN {$p}vdata v ON v.wref=w.id JOIN {$p}users u ON u.id=v.owner WHERE $near AND w.id<>$wid AND u.alliance=$alliance AND EXISTS (SELECT 1 FROM {$p}movement m JOIN {$p}attacks a ON a.id=m.ref WHERE m.`to`=w.id AND m.proc=0 AND m.sort_type=3 AND a.attack_type IN (3,4)) ORDER BY $distance LIMIT 1")->fetch_row();
-            if (!$tile && $this->user['role']==='defender' && $this->alerts) {
-                $villages=implode(',',array_map('intval',array_column($this->alerts,'village')));
-                $tile=$sql->query("SELECT w.id FROM {$p}wdata w WHERE $near AND w.id IN ($villages)
-                    AND NOT EXISTS (SELECT 1 FROM {$p}enforcement e WHERE e.vref=w.id AND e.`from`=$wid)
-                    AND NOT EXISTS (SELECT 1 FROM {$p}movement m JOIN {$p}attacks a ON a.id=m.ref
-                        WHERE m.`to`=w.id AND m.proc=0 AND m.sort_type=3 AND a.attack_type=2)
-                    ORDER BY $distance LIMIT 1")->fetch_row();
-            }
+            $tile=$this->reinforcementTarget($slot,$qty);
             $type=2;
         }
         if (!$tile) return null;
@@ -615,12 +641,20 @@ final class BotTasks
         }
         $duration=$units->getWalkingTroopsTime($wid,$to,$this->user['id'],$this->user['tribe'],$walking,1,'u');
         $duration=$this->db->getArtifactsValueInfluence($this->user['id'],$wid,2,$duration);
+        if (!empty($tile['allyHelp']) && $duration>6*3600) {
+            $this->forecast='盟友求援目标行军超过6小时，暂缓反击';
+            return null;
+        }
         $ab=$v->abarray;
         $ref=$this->db->addAttack($wid,...[...array_values($army),$type,$targets['ctar1'],$targets['ctar2'],$type===1?1:0,...array_map(fn($i)=>(int)$ab["b$i"],range(1,8))]);
         $this->db->modifyUnit($wid,$ids,$amounts,array_fill(0,count($ids),0));
         $this->db->addMovement(3,$wid,$to,$ref,time(),time()+$duration);
         if ($villageTarget && $this->db->hasBeginnerProtection($wid)) {
             $this->db->updateUserField($this->user['id'],'protect',0,1);
+        }
+        if ($type===2) {
+            $reason=$tile['preventive']?'反复遇袭，预防性增援':'增援来袭前可抵达';
+            return "盟村 {$to} {$reason}，派出{$qty}人，行军".ceil($duration/60).'分钟';
         }
         if ($type===1) return "派出{$qty}名侦察兵侦察{$tile[1]}，目标 $to";
         if (!empty($tile['allyHelp'])) return "协助盟友反击玩家 #{$tile[2]}，目标 $to".($type===3?'（强攻）':'（掠夺）');
@@ -841,6 +875,10 @@ final class BotTasks
         $ready = $role==='settler' ? $this->b->getTypeLevel($residence)>=10 : $this->b->getTypeLevel(19)>=1;
         $recruit = $ready && $goal && $v->unitarray["u$unit"]<$goal ? $GLOBALS["u$unit"] : [];
         $goals = $this->priorities($role,$stage,$wall,$residence);
+        if (!$this->user['alliance'] && $v->capital && $stage>=2 && $this->b->getTypeLevel(18)<3
+            && BotDiplomacy::localPartner($this->db->dblink,(int)$this->user['id'])) {
+            array_unshift($goals,[18,3,'core'=>true]);
+        }
         $scout=BotRaidIntel::SCOUTS[$tribe];
         $needsIntel=$role==='raider' && $this->raidMask && !$v->unitarray["u$scout"]
             && ($v->unitarray["u$infantry"]>=20 || $v->unitarray['u'.self::CAVALRY[$tribe]]>=12);
